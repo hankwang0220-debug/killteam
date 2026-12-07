@@ -5016,7 +5016,7 @@ function medicDashAfter(g, actor) {
     o.medicDashFrom = null;
     if (o.dead || !m || m.dead || o.side > 1) continue;
     o.medicDashTo = m.uid;
-    if (g.active === o.uid) { o.acted.free = { ...(o.acted.free || {}), dash: 'medic' }; continue; }
+    if (g.active === o.uid) { if (g.pick?.[o.side]) o.acted.free = { ...(o.acted.free || {}), dash: 'medic' }; else o.medicDashTo = null; continue; } // (the computer doesn't take it: its Dash wouldn't aim for the medic)
     if (!g.pick?.[o.side] || g.netcounter || !actor || g.active !== actor.uid || g.dwInterrupt || g.exPunishing) { o.medicDashTo = null; continue; } // (a player, even when the enemy attack was resolved without a dice window)
     g.netcounter = { side: o.side, only: [o.uid], resume: actor.uid, resumeCounter: !!g.counter, kind: 'control', onlyActions: ['dash'], ctlMove: 3,
       label: { title: { zh: '醫療兵！免費衝刺', en: 'Medic! free Dash' }, hint: { zh: `${opName(o, 'zh')} 被救回來了：可以免費衝刺，結束在 ${opName(m, 'zh')} 的控制範圍內；也可以略過。`, en: `${opName(o, 'en')} was saved: it can make a free Dash, ending within ${opName(m, 'en')}'s control range; or pass.` } } };
