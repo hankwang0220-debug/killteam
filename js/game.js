@@ -563,7 +563,7 @@ export function addVP(g, side, n, kind, msg) {
 }
 export function doPickUp(g, op) {
   // (Its own planted Banner last: it only scores on the killzone floor.)
-  const ownBanner = (m) => (m.kind === 'banner' && m.owner === op.side ? 1 : 0);
+  const ownBanner = (m) => (['banner', 'xvBeacon'].includes(m.kind) && m.owner === op.side ? 1 : 0); // (and its own Homing Beacon)
   const mk = pickUpTargets(g, op).sort((a, b) => ownBanner(a) - ownBanner(b) || dist(op, a) - dist(op, b))[0];
   if (!mk) return;
   vsMissionSpend(g, op, 'pickUp'); // Communion: a point for Pick Up Marker (Vespid Stingwings)

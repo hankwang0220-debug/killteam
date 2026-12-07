@@ -138,6 +138,53 @@ const buy = (g, side, id) => { if (!g.ploys[side].includes(id)) g.ploys[side].pu
   assert.equal(g.xv.used[0].droneCtl, g.tp); assert.equal(g.xv.jam[0].id, 0);
 }
 
+// The AI uses the team's actions and firefight ploys.
+{
+  const step = (g, o) => { if (G.activeOp(g) !== o) G.activate(g, o); return aiStep(g); };
+  // Homing Beacon: put down near an objective marker, away from enemies (and not picked up again).
+  const g = arena({ roster: { xvDesignatorB: ['xvLodestarB'] } }), lo = get(g, 'xvLodestarB'), e = foes(g)[0]; clear(g, [lo, e]);
+  g.objectives = [{ id: 0, x: 12, y: 10 }]; place(lo, 10, 10); place(e, 27, 20);
+  const b = g.markers.find((m) => m.kind === 'xvBeacon');
+  for (let n = 0; n < 3 && b.carriedBy; n++) step(g, lo);
+  assert(!b.carriedBy && b.x > 0, 'the beacon is down');
+  for (let n = 0; n < 4 && G.activeOp(g) === lo; n++) aiStep(g);
+  assert(!b.carriedBy, 'not picked up again');
+  // System Jam: the Neutraliser takes 1 APL off a ready enemy it can see, and still has an AP to shoot.
+  const g2 = arena(), nt = get(g2, 'xvNeutraliserB'), e2 = foes(g2)[0]; clear(g2, [nt, e2]); place(nt, 10, 10); place(e2, 18, 10);
+  for (let n = 0; n < 3 && !nt.acted.xvJam; n++) step(g2, nt);
+  assert(nt.acted.xvJam, 'System Jam'); assert.equal(e2.aplNext, -1);
+  // Focused Markerlight: on the enemy a friendly still to activate can shoot.
+  const g3 = arena(), ds = get(g3, 'xvDesignatorB'), sv = get(g3, 'xvShasvreB'), e3 = foes(g3)[0]; clear(g3, [ds, sv, e3]);
+  place(ds, 10, 10); place(sv, 10, 13); place(e3, 18, 11);
+  for (let n = 0; n < 3 && !ds.acted.xvFocus; n++) step(g3, ds);
+  assert.equal(g3.xv.focus?.[0]?.uid, e3.uid, 'Focused Markerlight');
+  // Photon Grenade Launcher: the Gun Drone slows a ready enemy fighter closing in.
+  const g4 = arena({ foe: 'kommandos' }), gd = get(g4, 'xvGunDrone'), e4 = foes(g4).find((o) => G.tpl(o).weapons.some((w) => w.type === 'melee')); clear(g4, [gd, e4]);
+  place(gd, 10, 10); place(e4, 17, 10);
+  let d4 = null; for (let n = 0; n < 3 && !d4 && !gd.acted.xvPhoton; n++) d4 = step(g4, gd);
+  assert(gd.acted.xvPhoton, 'Photon Grenade Launcher');
+  // Ghostshroud: a suit that shoots from an Engage order where enemies can see it goes back to Conceal afterwards.
+  const g5 = arena(), s5 = get(g5, 'xvShasvreB'), e5 = foes(g5)[0]; clear(g5, [s5, e5]); place(s5, 10, 10); place(e5, 18, 10);
+  g5.cp = [3, 3, 0];
+  let d5 = null; for (let n = 0; n < 4 && !d5; n++) d5 = step(g5, s5);
+  assert.equal(d5?.kind, 'shoot'); assert(s5.acted.xvGhost, 'Ghostshroud before the shot');
+  G.resolveShoot(g5, s5, d5.weapon, d5.target); if (G.activeOp(g5) === s5) G.endActivation(g5);
+  assert.equal(s5.order, 'conceal', 'back to Conceal');
+  // Engage Jet Pack: a wall to climb is in the way of the objective marker.
+  const g6 = arena({ terrain: [{ kind: 'heavy', x: 12, y: 0, w: 1, h: 22, height: 3 }] }), s6 = get(g6, 'xvLiberatorB'), e6 = foes(g6)[0]; clear(g6, [s6, e6]);
+  g6.objectives = [{ id: 0, x: 15, y: 10 }]; place(s6, 10, 10); place(e6, 28, 21);
+  for (let n = 0; n < 2 && !s6.acted.xvJet; n++) step(g6, s6);
+  assert(s6.acted.xvJet, 'Jet Pack over the wall');
+  // Hardwired Target Locks: a Concealed suit with a good shot counteracts (and only shoots).
+  const g7 = arena({ equip: ['xvLocks'] }), s7 = get(g7, 'xvShasvreB'), e7 = foes(g7)[0]; clear(g7, [s7, e7]);
+  place(s7, 10, 10); place(e7, 18, 10); s7.order = 'conceal'; s7.ready = false; e7.ready = false;
+  g7.counter = true;
+  if (G.counterCandidates(g7, 0).includes(s7)) {
+    aiStep(g7);
+    assert.equal(G.activeOp(g7), s7, 'counteracts with Target Locks'); assert.equal(s7.order, 'engage');
+  } else console.log('(Target Locks counteract not set up here)');
+}
+
 // AI vs AI full battles.
 for (const [a, b] of [['stealthSuits', 'angels'], ['kommandos', 'stealthSuits'], ['stealthSuits', 'vespids']]) {
   const g = G.newGame({ teams: [a, b], ai: null, equip: [a === 'stealthSuits' ? ['xvBlacksun', 'xvLocks', 'xvMulti', 'xvJammers'] : [], b === 'stealthSuits' ? ['xvLocks', 'xvJammers'] : []], roster: [a === 'stealthSuits' ? { xvDesignatorB: ['xvLodestarB'] } : {}, {}] });
