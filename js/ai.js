@@ -29,9 +29,15 @@ import { npoTargetFor } from './missions.js';
 import { dist } from './geometry.js';
 import { nuncioWorth } from './rules/exaction.js';
 import { clampPath, findPath, moveCtx, wholeInchPath } from './path.js';
+import { shotOdds, meleeOdds } from './ai-odds.js';
 
 /** Benchmarks set legacy[side] to play that side with the previous AI (random ploys, no cover or objective planning). */
-export const aiTune = { legacy: [false, false] };
+export const aiTune = { legacy: [false, false], base: [false, false] };
+/** The dice-odds AI (2026-12): targets by kill chance and threat. aiTune.base[side] plays that side with the version before it (benchmarks). */
+const odds = (side) => side < 2 && !aiTune.legacy[side] && !aiTune.base[side];
+/** How much an enemy operative is worth taking out: how hard it hits, more while it still has an activation to come. */
+const threatOf = (t) => Math.max(bestRanged(t, 0), t.side < 2 && bestMelee(t) ? avgDmg(bestMelee(t)) : 0);
+const killValue = (t) => 7 + threatOf(t) * 0.6 + (t.ready ? 2 : 0);
 
 /**
  * How much a strategy ploy is worth right now, read from what its rules text talks about: shooting for a team
@@ -141,6 +147,14 @@ function shootOptions(g, op) {
       // Don't Blast a target next to friendly operatives.
       if (w.rules.blast && living(g, op.side).some((f) => f !== op && edgeDist(t, f) <= w.rules.blast)) continue;
       const ml = mlLevel(g, op, w, t);
+      if (odds(op.side)) {
+        // Expected damage and the chance this shot takes the target out (cover save, obscured, Piercing, crits).
+        const o = shotOdds(w, hitMod - (ml >= 2 ? 1 : 0), t, c.cover && !ml, c.obscured);
+        let score = o.exp + o.kill * killValue(t) + (1 - t.wounds / t.maxW) * 2 + (t.side < 2 ? threatOf(t) * 0.1 : 0); // (finish off the hurt ones)
+        if (t.side < 2) score += (holdingObj(g, t) ? 1.5 : 0) + ([...(g.objectives || []), ...(g.markers || [])].some((m) => m.carriedBy === t.uid) ? 2 : 0);
+        opts.push({ w, t, score, kill: o.kill });
+        continue;
+      }
       let score = avgDmg(w, hitMod - (ml >= 2 ? 1 : 0)) * (1 - (7 - tpl(t).save) / 6 * 0.5) * (c.cover && !ml ? 0.75 : 1) * (c.obscured ? 0.6 : 1);
       if (score >= t.wounds) score += 10; // likely kill
       score += (1 - t.wounds / t.maxW) * 2;
@@ -304,10 +318,11 @@ function safeMove(g, op, kind, goal, order, opts = {}) {
     const progress = goal ? dist(op, goal) - dist(p, goal) : 0;
     const near = melee && foes(g, op).some((e) => e.side !== NPO && edgeDist({ ...op, x: p.x, y: p.y }, e) <= reach);
     const onObj = obj && inControl(op, obj, p) ? 3.5 : 0; // ending on the marker it went for
-    const shot = opts.shoot && at(p, () => shootOptions(g, op).length) ? 2 : 0;
+    // (opts.bestShot: how good the best shot from there is, not just whether there is one)
+    const shot = opts.bestShot ? at(p, () => shootOptions(g, op)[0]?.score || 0) * 1.3 : opts.shoot && at(p, () => shootOptions(g, op).length) ? 2 : 0;
     return progress - Math.min(4, exposure(g, op, p, order) * 1.5) * risk + (near ? 1.5 : 0) + onObj + shot - len * 0.02;
   };
-  let best = { p: null, path: null, s: score(op, 0) - 1 }; // standing still must be clearly better
+  let best = { p: null, path: null, s: score(op, 0) - 1 + (opts.minGain || 0) }; // standing still must be clearly better
   const cands = [];
   const direct = goal && pathToward(g, op, kind, goal);
   if (direct) cands.push(direct);
@@ -366,13 +381,26 @@ function sprintSpot(g, op) {
   return best.p;
 }
 
+/**
+ * Melee target order (dice-odds AI): the damage it can do and its chance to finish the enemy, weighed by how
+ * dangerous that enemy is, less what the enemy hits back with; an enemy on a marker counts for more.
+ */
+function meleeValue(g, op, t) {
+  const w = bestMelee(op);
+  if (!w || t.side === op.side) return -99;
+  const o = meleeOdds(w, statPenalty(g, op) ? 1 : 0, t);
+  const back = t.side < 2 && bestMelee(t) ? Math.min(op.wounds, avgDmg(bestMelee(t))) : 0;
+  return o.exp * 0.7 + o.kill * 0.7 * (killValue(t) + back * 0.5) - back * 0.6 + (t.side < 2 && holdingObj(g, t) ? 1.5 : 0); // (0.7: some hits get parried)
+}
+const byMeleeValue = (g, op) => { const v = new Map(); const f = (t) => (v.has(t) ? v.get(t) : (v.set(t, meleeValue(g, op, t)), v.get(t))); return (a, b) => f(b) - f(a); };
+
 function chargePath(g, op, among = foes(g, op)) {
   among = vsChargeAmong(g, op, among); // Vespid Stingwings without a Communion point: only the closest enemy
   const ctx = moveCtx(g, op, 'charge');
   const max = moveAllowance(g, op, 'charge');
   const r = radius(op);
   let best = null;
-  const targets = among.filter((e) => edgeDist(op, e) <= max + 1.5).sort((a, b) => a.wounds - b.wounds);
+  const targets = among.filter((e) => edgeDist(op, e) <= max + 1.5).sort(odds(op.side) ? byMeleeValue(g, op) : (a, b) => a.wounds - b.wounds);
   for (const t of targets) {
     const d = radius(t) + r + 0.5;
     for (let a = 0; a < 16; a++) {
@@ -1033,7 +1061,7 @@ export function aiStep(g) {
   }
   if (can.fight) {
     // The fight is resolved die by die (g.fight); the UI lets a human defender choose.
-    const ts = fightTargets(g, op).sort((a, b) => a.wounds - b.wounds);
+    const ts = fightTargets(g, op).sort(odds(op.side) ? byMeleeValue(g, op) : (a, b) => a.wounds - b.wounds);
     // Swipe (Bloatspawn): with two or more enemies in reach, sweep through them all.
     const swipe = tpl(op).weapons.find((w) => w.rules.swipe);
     const weapon = swipe && (ts.length >= 2 || op.acted.free?.fight === 'swipe') ? swipe : bestMelee(op);
@@ -1056,6 +1084,16 @@ export function aiStep(g) {
     const aims = ffAttackOptions(g, op, 'shoot', null, null, true);
     for (const o of aims) ffToggle(g, op, o.id);
     if (aims.length && !shootOptions(g, op).length) ffClearPending(g);
+  }
+  // Dice-odds AI: with AP for both, Reposition first when a clearly better shot (in the open, a likely kill) is a move away.
+  if (odds(op.side) && can.shoot && can.reposition && op.ap >= 2 && !prefersMelee(op) && !op.frenzy && !count1(op, 'shoot') && !count1(op, 'reposition')
+    && !engagedEnemies(g, op).length && !weaponsFor(g, op).some((w) => w.type === 'ranged' && w.rules.heavy)) {
+    const here = shootOptions(g, op)[0]?.score || 0;
+    if (here < 8) {
+      const keep = heldObjective(g, op);
+      const p = safeMove(g, op, 'reposition', keep ? null : pickGoal(g, op), op.order, { keep, bestShot: true, minGain: 2 });
+      if (p) { doMove(g, op, 'reposition', p); return null; }
+    }
   }
   if (can.shoot && !prefersMelee(op)) {
     const best = shootOptions(g, op)[0];

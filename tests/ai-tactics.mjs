@@ -80,4 +80,30 @@ aiTune.legacy = [false, false];
   assert.equal(d?.kind, 'shoot');
   assert.equal(d.target.uid, e2.uid, 'the enemy on the marker');
 }
+// Dice odds: cover and obscured cut the expected damage; a wounded target is likelier to go down.
+{
+  const { shotOdds } = await import('../js/ai-odds.js');
+  const g = arena(['angels', 'kommandos']);
+  const e = g.ops.find((o) => o.side === 1);
+  const w = { id: 'test', atk: 4, hit: 3, dmg: [3, 4], rules: {} };
+  const open = shotOdds(w, 0, e, false, false), cover = shotOdds(w, 0, e, true, false), obsc = shotOdds(w, 0, e, false, true);
+  assert(open.exp > cover.exp && cover.exp > 0 && open.exp > obsc.exp, 'cover / obscured reduce damage');
+  const hurt = { ...e, wounds: 3 };
+  assert(shotOdds(w, 0, hurt, false, false).kill > 0.5 && open.kill < 0.1, 'kill chance follows wounds left');
+}
+// Shooting: a likely kill on a wounded enemy beats chip damage on a healthy one.
+{
+  const g = arena(['angels', 'kommandos']);
+  const a = g.ops.find((o) => o.side === 0 && o.tplId === 'gunner') || g.ops.find((o) => o.side === 0);
+  const [e1, e2] = g.ops.filter((o) => o.side === 1).slice(0, 2);
+  offBoard(g, [a, e1, e2]);
+  g.objectives = [];
+  a.x = 5; a.y = 11; e1.x = 13; e1.y = 8; e2.x = 13; e2.y = 14;
+  e2.wounds = 2;
+  G.activate(g, a);
+  let d = null, n = 0;
+  while (!d && g.active === a.uid && n++ < 6) d = aiStep(g);
+  assert.equal(d?.kind, 'shoot');
+  assert.equal(d.target.uid, e2.uid, 'the wounded enemy');
+}
 console.log('ai tactics ok');
