@@ -1,6 +1,6 @@
 import { accessPointsOf } from './tombworld-access.js';
 import {
-  activate, activeOp, actionCost, availableActions, missionActionsFor, deployZones, weaponsFor, endProxy, setDoctrina, ffButtons, useFFButton, ffAttackOptions, ffToggle, ffClearPending, setSkills, counterCandidates, passCounter, avgDmg, bestMelee, buyPloy, controller, doMove, edgeDist, endActivation,
+  ACTIONS, activate, activeOp, actionCost, availableActions, missionActionsFor, deployZones, weaponsFor, endProxy, setDoctrina, ffButtons, useFFButton, ffAttackOptions, ffToggle, ffClearPending, setSkills, counterCandidates, passCounter, avgDmg, bestMelee, buyPloy, controller, doMove, edgeDist, endActivation,
   netCands, engagedEnemies, statPenalty, isInjured, doFlail, flailTargets, doDakkaDash, setMark, fightTargets, living, moveAllowance, TARGET_ACTIONS, doTargetAction, mlLevel, radius, resolveShoot, shootCheck, startFight, team, tpl,
   foes, NPO, npoBegin, mission, doMissionAction, doPickUp, placeBid, canPickUpMarker, pickUpTargets, doOptics,
   readyOps, ffReady, animateBegin, animateMove, animateEnd, nodalChoose, nodeList, orderIssuer, chooseGuardOrder, eyeLeft, eyeOfAncestors, placeTactician, doSelfAction, scrambleTargets, omniScramble, assignBlood, setGaze, visibility,
@@ -359,7 +359,7 @@ function safeMove(g, op, kind, goal, order, opts = {}) {
  * Each candidate is scored by progress towards the goal, the best shot or fight it would have there, the SPEED
  * it would end with and the fire it would draw; staying put must be clearly worse.
  */
-function sprintSpot(g, op) {
+function sprintSpot(g, op, leap = false) {
   const goal = pickGoal(g, op);
   const melee = prefersMelee(op);
   const at = (p, fn) => { const k = { x: op.x, y: op.y }; op.x = p.x; op.y = p.y; try { return fn(); } finally { op.x = k.x; op.y = k.y; } };
@@ -371,7 +371,16 @@ function sprintSpot(g, op) {
     return prog * 0.3 + (melee && eng ? 6 : 0) + (melee ? 0 : shot) + speed - Math.min(4, exposure(g, op, p, op.order) * (melee && eng ? 0.3 : 1));
   });
   const fa = op.facing || 0;
-  let best = { p: null, s: score(op, 0, false) + 0.5 };
+  let best = { p: null, s: score(op, 0, false) + (leap ? 1.5 : 0.5) };
+  if (leap) { // Leap: set up within 1" in any direction (counts as 3")
+    for (let k = 0; k < 16; k++) for (const d of [0.5, 1]) {
+      const p = { x: op.x + Math.cos(k * Math.PI / 8) * d, y: op.y + Math.sin(k * Math.PI / 8) * d };
+      if (!sprintCheck(g, op, p).ok) continue;
+      const s = score(p, 3, false) + ((g.objectives || []).some((m) => !inControl(op, m) && at(p, () => inControl(op, m))) ? 3 : 0); // (onto an objective marker)
+      if (s > best.s) best = { p, s };
+    }
+    return best.p;
+  }
   for (const back of [false, true]) {
     for (let k = -3; k <= 3; k++) {
       const a = fa + (back ? Math.PI : 0) + k * Math.PI / 12;
@@ -540,12 +549,13 @@ function aiButtonPloys(g, op) {
   const spare = g.cp[op.side] >= (!aiTune.legacy[op.side] && g.tp >= 3 ? 1 : 2);
   const ok = Object.fromEntries(ffButtons(g, op).map((b) => [b.id, b.ok]));
   const use = (id) => ok[id] && useFFButton(g, op, id);
-  const fresh = !Object.keys(op.acted).some((k) => !['unseen', 'accelerant', 'free', 'xvGhost'].includes(k));
+  const fresh = !Object.keys(op.acted).some((k) => op.acted[k] && (ACTIONS[k] || (!['unseen', 'accelerant', 'free', 'xvGhost'].includes(k) && !/Free$|^raider/.test(k)))); // (nothing done yet: only markers of free rules)
   if (ok.shakeItOff && (op.aplNext || 0) < 0) return use('shakeItOff');
   // Blades of Khaine Aspect Techniques (free): Raging Heat when injured, One with the Gloom before its last action.
   if (ok.avRagingHeat && isInjured(op)) return use('avRagingHeat');
   if (ok.ssGloom && op.order === 'conceal' && op.ap <= 1 && !engagedEnemies(g, op).length) return use('ssGloom');
   if (ok.rtShootHide && op.acted?.rtRifleShot) return use('rtShootHide');
+  if (aiTeamButtons(g, op, ok, use, fresh, spare)) return true;
   if (!spare) return false;
   // XV26: Engage Jet Pack when climbing or dropping is in the way of where it's going (only as it starts);
   // Ghostshroud before a shot from an Engage order (it's back to Conceal — unseen past 3" — when the activation ends).
@@ -569,7 +579,6 @@ function aiButtonPloys(g, op) {
     if (ok.bondsThatBind) return use('bondsThatBind'); // (Hernkyn Yaegirs)
     if (ok.controlEdict && g.cp[op.side] >= 2) return use('controlEdict'); // (Hunter Clade: the partner activates next)
   }
-  if (aiTeamButtons(g, op, ok, use, fresh)) return true;
   if (ok.wkProppaScrap && engagedEnemies(g, op).length && op.ap >= 2) return use('wkProppaScrap'); // (Wrecka Krew: two Fights)
   if (ok.virulentPoison) return use('virulentPoison');
   if (ok.frighteningOnslaught) return use('frighteningOnslaught');
@@ -615,7 +624,13 @@ const missionNow = (g, op) => availableActions(g, op).some((a) => a.ok && (missi
  * Team firefight ploys used as buttons (the ones not handled in aiButtonPloys): only called with CP to spare.
  * `ok` maps the button ids that can be used now; `use(id)` uses one. True when one was used.
  */
-function aiTeamButtons(g, op, ok, use, fresh) {
+function aiTeamButtons(g, op, ok, use0, fresh, spare) {
+  // With CP to spare anything worth it; down to the last CP only what pays off at once (an attack, AP, a marker),
+  // and a free one always.
+  const cost = Object.fromEntries(ffButtons(g, op).map((b) => [b.id, b.cp]));
+  const STRONG = ['unleashDaemonCC', 'mutability', 'greatEndurance', 'scTraining', 'spSilent', 'poach', 'rtLarcenous', 'lightFingers', 'remoteAccess', 'aqExemplar',
+    'ridingMastery', 'lockItDown', 'giveNoGround', 'survivalist', 'aqProgena', 'emperorsWill', 'fadingLight', 'cruelDeception', 'capriciousFlight', 'spDodge', 'rvSlither', 'wellDrilled'];
+  const use = (id) => (spare || cost[id] === 0 || (STRONG.includes(id) && g.cp[op.side] >= cost[id])) && use0(id);
   const engaged = engagedEnemies(g, op).length > 0;
   const shotNow = !engaged && shootOptions(g, op).length > 0;
   const attackNow = shotNow || (engaged && fightTargets(g, op).length > 0);
@@ -625,75 +640,126 @@ function aiTeamButtons(g, op, ok, use, fresh) {
   const farGoal = goal && !engaged && dist(op, goal) > moveAllowance(g, op, 'reposition') + 1;
   const seen = foes(g, op).some((e) => e.side < 2 && e.x > -50 && visibility(g, e, op).visible);
   // Fall Back for 1 less AP (Fading Light, Cruel Deception, Capricious Flight, Dodge, Slithering Evasion).
-  for (const id of ['fadingLight', 'cruelDeception', 'capriciousFlight', 'spDodge', 'rvSlither']) if (ok[id] && !op.acted.slip && !op.acted.rvSlither && wantsOut(g, op)) return use(id);
+  for (const id of ['fadingLight', 'cruelDeception', 'capriciousFlight', 'spDodge', 'rvSlither']) if (ok[id] && !op.acted.slip && !op.acted.rvSlither && wantsOut(g, op) && use(id)) return true;
   // As it activates: heal and/or ignore APL changes (Survivalist, Progena, The Emperor's Will, System Exorcism).
   if (fresh) {
-    if (ok.survivalist && (hurt >= 3 || aplDown)) return use('survivalist');
-    if (ok.aqProgena && (hurt >= 4 || aplDown)) return use('aqProgena');
-    if (ok.emperorsWill && (aplDown || (isInjured(op) && attackNow))) return use('emperorsWill');
-    if (ok.systemExorcism && (aplDown || op.poison || (op.ml || 0) >= 2 || op.blaze)) return use('systemExorcism');
+    if (ok.survivalist && (hurt >= 3 || aplDown) && use('survivalist')) return true;
+    if (ok.aqProgena && (hurt >= 4 || aplDown) && use('aqProgena')) return true;
+    if (ok.emperorsWill && (aplDown || (isInjured(op) && attackNow)) && use('emperorsWill')) return true;
+    if (ok.systemExorcism && (aplDown || op.poison || (op.ml || 0) >= 2 || op.blaze) && use('systemExorcism')) return true;
     // +1 AP (Mutability, Great Endurance) when it has something to do with it.
-    if (ok.mutability && (attackNow || goal)) return use('mutability');
-    if (ok.greatEndurance && (attackNow || goal)) return use('greatEndurance');
+    if (ok.mutability && (attackNow || goal) && use('mutability')) return true;
+    if (ok.greatEndurance && (attackNow || goal) && use('greatEndurance')) return true;
     // Another operative activates with it (Well-drilled); an extra Accursed Gift close to the fight.
-    if (ok.wellDrilled) return use('wellDrilled');
-    if (ok.abhorrentMutation && foes(g, op).some((e) => e.x > -50 && edgeDist(op, e) <= 12)) return use('abhorrentMutation');
-    if (ok.contemptuousAdventurer && attackNow) return use('contemptuousAdventurer');
+    if (ok.wellDrilled && use('wellDrilled')) return true;
+    if (ok.abhorrentMutation && foes(g, op).some((e) => e.x > -50 && edgeDist(op, e) <= 12) && use('abhorrentMutation')) return true;
+    if (ok.contemptuousAdventurer && attackNow && use('contemptuousAdventurer')) return true;
     // Objective control: Lock It Down / Give No Ground on a marker it contests with the enemy; a Reanimation marker by an objective.
     const contested = (g.objectives || []).some((m) => inControl(op, m) && foes(g, op).some((e) => inControl(e, m)));
-    if (ok.lockItDown && g.tp >= 2 && contested) return use('lockItDown');
-    if (ok.giveNoGround && g.tp >= 2 && contested) return use('giveNoGround');
-    if (ok.reanimatedFunction && g.tp >= 2 && (g.reanim || []).some((m) => m.side === op.side && (g.objectives || []).some((o) => dist(o, m) <= 3))) return use('reanimatedFunction');
+    if (ok.lockItDown && g.tp >= 2 && contested && use('lockItDown')) return true;
+    if (ok.giveNoGround && g.tp >= 2 && contested && use('giveNoGround')) return true;
+    if (ok.reanimatedFunction && g.tp >= 2 && (g.reanim || []).some((m) => m.side === op.side && (g.objectives || []).some((o) => dist(o, m) <= 3)) && use('reanimatedFunction')) return true;
     // Combat Doctrine: from Assault to Devastator for a shot.
-    if (ok.adjustDoctrine && hasPloy(g, op.side, 'docAssault') && shotNow && !prefersMelee(op)) return use('adjustDoctrine');
+    const docs = ['docAssault', 'docDevastator', 'docTactical'], doc = docs.find((d) => hasPloy(g, op.side, d));
+    if (ok.adjustDoctrine && doc) { // (Assault: fighting; Devastator: shots beyond 6"; Tactical: within 6" — one step along the cycle)
+      const want = engaged ? 'docAssault' : shotNow ? (edgeDist(op, shootOptions(g, op)[0].t) > 6 ? 'docDevastator' : 'docTactical') : null;
+      if (want && want !== doc && docs[(docs.indexOf(doc) + 1) % 3] === want && use('adjustDoctrine')) return true;
+    }
     // Moves: through terrain (Nowhere to Hide), over hatches (Deck Hand), through enemies (Barge), further (Wings, Darting Flight).
-    if (ok.mdNowhere && flagSaves(g, op, () => { op.acted.mdNowhere = true; }, () => { delete op.acted.mdNowhere; })) return use('mdNowhere');
-    if (ok.deckHand && flagSaves(g, op, () => { op.acted.nbDeck = true; }, () => { delete op.acted.nbDeck; }, 'reposition', 1)) return use('deckHand');
-    if (ok.barge && flagSaves(g, op, () => { op.acted.gpBarge = true; }, () => { delete op.acted.gpBarge; }, 'reposition', 2)) return use('barge');
+    if (ok.mdNowhere && flagSaves(g, op, () => { op.acted.mdNowhere = true; }, () => { delete op.acted.mdNowhere; }) && use('mdNowhere')) return true;
+    if (ok.deckHand && flagSaves(g, op, () => { op.acted.nbDeck = true; }, () => { delete op.acted.nbDeck; }, 'reposition', 1) && use('deckHand')) return true;
+    if (ok.barge && flagSaves(g, op, () => { op.acted.gpBarge = true; }, () => { delete op.acted.gpBarge; }, 'reposition', 2) && use('barge')) return true;
     const noAttack = !attackNow && !chargePath(g, op) && !holdingObj(g, op);
-    if (ok.mwWings && noAttack && farGoal) return use('mwWings');
-    if (ok.vsDart && noAttack && farGoal && op.ap >= 1) return use('vsDart');
+    if (ok.mwWings && noAttack && farGoal && use('mwWings')) return true;
+    if (ok.vsDart && noAttack && farGoal && op.ap >= 1 && use('vsDart')) return true;
     // Move penalties ignored (Unshakeable Pursuit) when it has ground to cover.
-    if (ok.unshakeablePursuit && farGoal && moveStat(g, op) < tpl(op).move) return use('unshakeablePursuit');
+    if (ok.unshakeablePursuit && farGoal && moveStat(g, op) < tpl(op).move && use('unshakeablePursuit')) return true;
     // Two Shoots or two Fights (Astartes Training).
-    if (ok.scTraining && op.ap >= 2 && (shotNow || engaged)) return use('scTraining');
+    if (ok.scTraining && op.ap >= 2 && (shotNow || engaged) && use('scTraining')) return true;
     // Guardsman Order on itself before it shoots (Inspirational Leadership).
-    if (ok.inspirationalLeadership && op.gOrder?.tp !== g.tp && attackNow) return use('inspirationalLeadership');
+    if (ok.inspirationalLeadership && op.gOrder?.tp !== g.tp && attackNow && use('inspirationalLeadership')) return true;
   }
   // Counteracting from Conceal with a shot it could take Engaged (Tracking).
-  if (ok.dwTracking && op.counter && op.order === 'conceal' && asEngage(op, () => shootOptions(g, op).length)) return use('dwTracking');
+  if (ok.dwTracking && op.counter && op.order === 'conceal' && asEngage(op, () => shootOptions(g, op).length) && use('dwTracking')) return true;
   // Injury ignored (Raw Physique, Survivalist Spirit) with an attack to make.
-  if (ok.scRaw && !op.scRaw && isInjured(op) && attackNow) return use('scRaw');
-  if (ok.survivalistSpirit && !op.survSpirit && isInjured(op) && attackNow) return use('survivalistSpirit');
+  if (ok.scRaw && !op.scRaw && isInjured(op) && attackNow && use('scRaw')) return true;
+  if (ok.survivalistSpirit && !op.survSpirit && isInjured(op) && attackNow && use('survivalistSpirit')) return true;
   // Two Fights (Unleash Daemon), -1 APL on a nearby ready enemy (Sickening Captivation).
-  if (ok.unleashDaemonCC && engaged && op.ap >= 1 && fightTargets(g, op).length) return use('unleashDaemonCC');
-  if (ok.sickeningCaptivation && foes(g, op).some((e) => e.side < 2 && e.ready && edgeDist(op, e) <= 4 && visibility(g, op, e).visible)) return use('sickeningCaptivation');
+  if (ok.unleashDaemonCC && engaged && op.ap >= 1 && fightTargets(g, op).length && use('unleashDaemonCC')) return true;
+  if (ok.sickeningCaptivation && foes(g, op).some((e) => e.side < 2 && e.ready && edgeDist(op, e) <= 4 && visibility(g, op, e).visible) && use('sickeningCaptivation')) return true;
   // Markers: contest-only or engaged Pick Up / mission actions, Remote Access, Tempestus Exemplars (1 less AP), Riding Mastery.
-  if (ok.poach && unlocksMission(g, op, () => { op.kfPoach = true; }, () => { op.kfPoach = false; })) return use('poach');
-  if (ok.rtLarcenous && unlocksMission(g, op, () => { op.rtLarcenous = true; }, () => { op.rtLarcenous = false; })) return use('rtLarcenous');
-  if (ok.lightFingers && unlocksMission(g, op, () => { op.acted.lightFingers = true; }, () => { delete op.acted.lightFingers; })) return use('lightFingers');
-  if (ok.remoteAccess && unlocksMission(g, op, () => { op.acted.bcRemote = true; }, () => { delete op.acted.bcRemote; })) return use('remoteAccess');
-  if (ok.aqExemplar && !op.acted.aqExemplar && missionNow(g, op)) return use('aqExemplar');
-  if (ok.ridingMastery && missionNow(g, op)) return use('ridingMastery');
-  // Cortical Control: Interstitial Command reaches further.
-  if (ok.corticalControl && availableActions(g, op).some((a) => a.id === 'interstitial')) {
-    const n = () => TARGET_ACTIONS.interstitial.targets(g, op).filter((o) => shootOptions(g, o).length).length;
-    const before = n();
+  if (ok.poach && unlocksMission(g, op, () => { op.kfPoach = true; }, () => { op.kfPoach = false; }) && use('poach')) return true;
+  if (ok.rtLarcenous && unlocksMission(g, op, () => { op.rtLarcenous = true; }, () => { op.rtLarcenous = false; }) && use('rtLarcenous')) return true;
+  if (ok.lightFingers && unlocksMission(g, op, () => { op.acted.lightFingers = true; }, () => { delete op.acted.lightFingers; }) && use('lightFingers')) return true;
+  if (ok.remoteAccess && unlocksMission(g, op, () => { op.acted.bcRemote = true; }, () => { delete op.acted.bcRemote; }) && use('remoteAccess')) return true;
+  if (ok.aqExemplar && !op.acted.aqExemplar && missionNow(g, op) && use('aqExemplar')) return true;
+  if (ok.ridingMastery && missionNow(g, op) && use('ridingMastery')) return true;
+  // Cortical Control: its SUPPORT actions reach any friendly it can see — when that brings in a friendly worth it
+  // (a shot for Interstitial Command, a ready shooter for Augment, a friendly in the enemy's sights for Reinforce).
+  if (ok.corticalControl && op.ap >= 1) {
+    const has = (id) => availableActions(g, op).some((a) => a.id === id);
+    const worth = () => (has('interstitial') ? TARGET_ACTIONS.interstitial.targets(g, op).length : 0)
+      + (has('augment') ? TARGET_ACTIONS.augment.targets(g, op).filter((o) => o.ready && bestRanged(o, 0) > 2).length : 0)
+      + (has('reinforce') ? TARGET_ACTIONS.reinforce.targets(g, op).filter((o) => foes(g, o).some((e) => visibility(g, e, o).visible)).length : 0);
+    const before = worth();
     op.acted.cortical = true;
-    const after = n();
-    delete op.acted.cortical;
-    if (after > before) return use('corticalControl');
+    let after;
+    try { after = worth(); } finally { delete op.acted.cortical; }
+    if (after > before && use('corticalControl')) return true;
   }
   // Silent Killer: a hidden Spectre with nothing to shoot charges in from Conceal.
-  if (ok.spSilent && !shotNow && !engaged && op.ap >= 2 && foes(g, op).some((e) => e.side < 2 && e.x > -50 && edgeDist(op, e) <= moveAllowance(g, op, 'charge') + 1)) return use('spSilent');
+  if (ok.spSilent && !shotNow && !engaged && op.ap >= 2 && foes(g, op).some((e) => e.side < 2 && e.x > -50 && edgeDist(op, e) <= moveAllowance(g, op, 'charge') + 1) && use('spSilent')) return true;
   // Concealed in cover: not a valid target beyond 2" until its next activation (Covert Positioning, Elusive Target), as it finishes.
   if (op.order === 'conceal' && op.ap <= 1 && !engaged && seen) {
-    if (ok.scCovert && !op.scCovert) return use('scCovert');
-    if (ok.vdElusive && !op.vdElusive) return use('vdElusive');
+    if (ok.scCovert && !op.scCovert && use('scCovert')) return true;
+    if (ok.vdElusive && !op.vdElusive && use('vdElusive')) return true;
   }
   // Dimensional Ambush: a Concealed Deathmark with nothing to shoot goes on Guard where it is.
-  if (ok.dimensionalAmbush && !shotNow && !engaged && op.ap >= 1 && (op.ap <= 1 || !goal)) return use('dimensionalAmbush');
+  if (ok.dimensionalAmbush && !shotNow && !engaged && op.ap >= 1 && (op.ap <= 1 || !goal) && use('dimensionalAmbush')) return true;
   return false;
+}
+
+/** Warp Fold: the pair of friendlies within 5" (either may be the Warp-farer) whose swap does the most good. */
+function warpFoldPick(g, op) {
+  const ts = TARGET_ACTIONS.warpFold.targets(g, op);
+  const worth = (o) => (o === op || o.ready ? asEngage(o, () => shootOptions(g, o)[0]?.score || 0) : 0) + (holdingObj(g, o) ? 3 : 0) - (isInjured(o) ? exposure(g, o, o, o.order) : 0);
+  let best = null;
+  for (const a of ts) for (const b of ts) {
+    if (a === b || a.uid > b.uid || engagedEnemies(g, a).length || engagedEnemies(g, b).length) continue;
+    const before = worth(a) + worth(b);
+    const pa = { x: a.x, y: a.y }; a.x = b.x; a.y = b.y; b.x = pa.x; b.y = pa.y;
+    let after;
+    try { after = worth(a) + worth(b); } finally { b.x = a.x; b.y = a.y; a.x = pa.x; a.y = pa.y; }
+    if (after - before >= 2 && (!best || after - before > best.v)) best = { v: after - before, a, b };
+  }
+  if (!best) return null;
+  op.warpFirst = null;
+  return [best.a, best.b];
+}
+/** Cleaver Flurry: a Reposition path (2" further) that passes within control range of the most enemies (at least one). */
+function flurryPath(g, op) {
+  const es = foes(g, op).filter((e) => e.side < 2 && e.x > -50);
+  if (!es.length) return null;
+  op.acted.fgFlurry = 1;
+  try {
+    const ctx = moveCtx(g, op, 'reposition'), max = moveAllowance(g, op, 'reposition');
+    const hits = (pts) => es.filter((e) => pts.some((p, i) => i && [0, 0.25, 0.5, 0.75, 1].some((k) => dist({ x: pts[i - 1].x + (p.x - pts[i - 1].x) * k, y: pts[i - 1].y + (p.y - pts[i - 1].y) * k }, e) - radius(op) - radius(e) <= CONTROL + 0.01))).length;
+    let best = null;
+    for (const e of es) {
+      if (edgeDist(op, e) > max + 1) continue;
+      for (let a = 0; a < 360; a += 30) {
+        const r = radius(op) + radius(e) + CONTROL + 0.3;
+        const p = { x: e.x + Math.cos(a * Math.PI / 180) * r, y: e.y + Math.sin(a * Math.PI / 180) * r };
+        if (!ctx.free(p) || ctx.inEnemyER(p)) continue;
+        const raw = findPath(ctx, p);
+        const path = raw && wholeInchPath(ctx, raw, max, (q) => !ctx.inEnemyER(q));
+        if (!path || path.len > max + 0.01) continue;
+        const n = hits(path.pts);
+        if (n && (!best || n > best.n)) best = { n, path };
+      }
+    }
+    return best?.path || null;
+  } finally { delete op.acted.fgFlurry; }
 }
 
 /** What a friendly that's still to act could do with one more AP: its best shot, a fight, or a fighter's way in. */
@@ -766,7 +832,7 @@ function aiTeamActions(g, op, can) {
   if (can.fgSagacious && op.order === 'engage' && !engaged && seen && !shotNow && (count1(op, 'shoot') || count1(op, 'fight'))) return self('fgSagacious'); // Sagacious: back to Conceal after attacking
   if (can.wsOrder && op.counter && op.order === 'conceal' && asEngage(op, () => shootOptions(g, op).length)) return self('wsOrder'); // Hunting Astartes: Engage to shoot
   if (can.blinkToggle) { // Blink Pack: on to cover ground fast, off while counteracting (2")
-    if (!op.blinkOn && !op.counter && farGoal && moveStat(g, op) < 7) { doSelfAction(g, op, 'blinkToggle'); return true; }
+    if (!op.blinkOn && !op.counter && !count1(op, 'reposition') && flagSaves(g, op, () => { op.blinkOn = true; }, () => { op.blinkOn = false; })) { doSelfAction(g, op, 'blinkToggle'); return true; } // (it flies: over the terrain in the way)
     if (op.blinkOn && op.counter) { doSelfAction(g, op, 'blinkToggle'); return true; }
   }
   if (op.ap < 1) return false;
@@ -780,6 +846,7 @@ function aiTeamActions(g, op, can) {
   // Before the operative's own shot: better weapon rules for it.
   if (shotNow && op.ap >= 2) {
     const covered = shootCheck(g, op, shots[0].t, shots[0].w);
+    if (can.optics && (covered.obscured || covered.cover || shots.some((x) => shootCheck(g, op, x.t, x.w).obscured))) { doOptics(g, op); return true; } // Optics: no obscuring
     if (can.energise) return self('energise');
     if (can.longSight) return self('longSight');
     if (can.wsSensesSat && (covered.cover || covered.obscured)) return self('wsSensesSat');
@@ -793,6 +860,10 @@ function aiTeamActions(g, op, can) {
     if (after) return self('rvDistend');
   }
   if (!spare) return false;
+  // Remote Control: the C.A.T. Unit moves up to 3" (or Spots) for free.
+  if (can.nbRemote) { const t = TARGET_ACTIONS.nbRemote.targets(g, op).find((c) => !engagedEnemies(g, c).length && (pickGoal(g, c) || TARGET_ACTIONS.spot?.targets(g, c).length)); if (target('nbRemote', t)) return true; }
+  // Cleaver Flurry: a Reposition 2" further, hurting every enemy whose control range it passes.
+  if (can.fgFlurry && op.ap >= 2) { const path = flurryPath(g, op); if (path) { doSelfAction(g, op, 'fgFlurry'); if (!moveOk(g, op, 'reposition', path)) op.acted.free = { ...(op.acted.free || {}), reposition: null }; return true; } }
   // Support: +1 APL to a friendly about to act.
   for (const id of ['signal', 'signalAny', 'spSignal', 'spBeaconSignal', 'getItDun', 'listenIn', 'eyeAbove', 'wayfind', 'aqCommand']) if (can[id] && target(id, boostPick(g, op, id))) return true;
   // -1 APL / held back: the most dangerous enemy still to activate.
@@ -822,11 +893,11 @@ function aiTeamActions(g, op, can) {
   // Molecular Breach: a teleport for itself when the way is long.
   if (can.molecularBreach && farGoal && !shotNow && TARGET_ACTIONS.molecularBreach.targets(g, op).includes(op)) return target('molecularBreach', op);
   // Smoke on a friendly in the enemy's sights; a Utility Grenade by an enemy going for a marker.
-  for (const id of ['kmSmoke', 'eqSmoke']) if (can[id] && target(id, smokePick(g, op, id))) return true;
+  for (const id of ['kmSmoke', 'eqSmoke', 'mdWeave']) if (can[id] && target(id, smokePick(g, op, id))) return true;
   if (can.hkUtility) { const t = TARGET_ACTIONS.hkUtility.targets(g, op).find((e) => e.side !== side && e.side < 2 && (g.objectives || []).some((m) => dist(e, m) <= 3 && controller(g, m) !== side)); if (target('hkUtility', t)) return true; }
   // Breach: a way through the terrain next to it.
-  if (can.kmBreach && farGoal && breachSaves(g, op, g.terrain.filter((t) => t.kind === 'heavy' || t.kind === 'light'))) return self('kmBreach');
-  if (can.nbBreach && farGoal && breachSaves(g, op, g.terrain.filter((t) => t.kind === 'heavy' || t.kind === 'light'))) return self('nbBreach');
+  if (can.kmBreach && goal && breachSaves(g, op, g.terrain.filter((t) => t.kind === 'heavy' || t.kind === 'light'))) return self('kmBreach');
+  if (can.nbBreach && goal && breachSaves(g, op, g.terrain.filter((t) => t.kind === 'heavy' || t.kind === 'light'))) return self('nbBreach');
   // Gather (Gathering Hound): a free Dash and a free Pick Up when a marker is within reach.
   if (can.kfGather && carriables(g).some((m) => !m.carriedBy && dist(op, m) - radius(op) <= 3 + CONTROL && canPickUpMarker(g, op, m))) return self('kfGather');
   // Back to Conceal after attacking, when the enemy can see it (Into Shadow, Guerrilla Warfare).
@@ -1081,6 +1152,14 @@ export function aiStep(g) {
   if (can.edSprint) {
     const p = sprintSpot(g, op);
     if (p && doSprint(g, op, p)) return null;
+    // Leap (1CP): nowhere worth sprinting straight to — a step in any direction (onto a marker, out of sight, into a shot).
+    const lp = !p && ffButtons(g, op).find((b) => b.id === 'leap');
+    if (lp?.ok && g.cp[op.side] >= lp.cp + (g.tp >= 3 ? 0 : 1)) {
+      op.acted.leap = true;
+      const q = sprintSpot(g, op, true);
+      delete op.acted.leap;
+      if (q && useFFButton(g, op, 'leap') && doSprint(g, op, q)) return null;
+    }
   }
   // Turn (1AP) when the goal lies outside its forward 45° and there's nothing to attack.
   if (can.edTurn && isMounted(op) && op.ap >= 2 && !engagedEnemies(g, op).length && !shootOptions(g, op).length) {
@@ -1098,6 +1177,8 @@ export function aiStep(g) {
   if (can.pistolBarrage && shootOptions(g, op).length) { doSelfAction(g, op, 'pistolBarrage'); return null; }
   if (can.dwCuffsHeal && op.maxW - op.wounds >= 2) { doSelfAction(g, op, 'dwCuffsHeal'); return null; }
   if (can.dwThrallUse && engagedEnemies(g, op).length && missionActionsFor(g, op.side).some((id) => !can[id])) { doSelfAction(g, op, 'dwThrallUse'); return null; }
+  // Warp Fold (Corsair Way Seeker): swap two friendlies within 5" when one gets a shot (or a marker) it lacks and the other loses less.
+  if (can.warpFold) { const pr = warpFoldPick(g, op); if (pr) { doTargetAction(g, op, 'warpFold', pr[0]); doTargetAction(g, op, 'warpFold', pr[1]); return null; } }
   for (const id of ['soulHeal', 'soulChannel', 'wardingShield', 'tormentGrenade', 'drugHeal']) if (can[id]) { const t = TARGET_ACTIONS[id].targets(g, op)[0]; if (t) { doTargetAction(g, op, id, t); return null; } }
   // Mission actions and markers first: they score.
   // (a Breach hurts whoever is just beyond it: not with a friend near the access point)
