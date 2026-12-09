@@ -815,7 +815,7 @@ function aiTeamActions(g, op, can) {
     const owned = team(g, side).ploys.filter((p) => g.ploys[side].includes(p.id));
     const old = owned.map((p) => ({ p, v: ployValue(g, side, p) })).sort((a, b) => a.v - b.v)[0];
     const nu = team(g, side).ploys.filter((p) => !g.ploys[side].includes(p.id)).map((p) => ({ p, v: ployValue(g, side, p) })).sort((a, b) => b.v - a.v)[0];
-    if (old && nu && nu.v >= old.v + 0.8 && phCommsChoose(g, side, nu.p.id, old.p.id)) { doSelfAction(g, op, 'phComms'); g.phCommsOpen = null; return true; }
+    if (old && nu && nu.v >= old.v + 0.5 && phCommsChoose(g, side, nu.p.id, old.p.id)) { doSelfAction(g, op, 'phComms'); g.phCommsOpen = null; return true; }
   }
   if (can.nbOrderMove && g.navyOrder?.[side]) { // Command Breach: the Order marker by itself (Attack: before it attacks; Defence: when it can be shot)
     const m = g.navyOrder[side];
@@ -911,7 +911,11 @@ function aiTeamActions(g, op, can) {
 /** Tick the attack ploys that apply to this Shoot / Fight (they're paid when it's resolved). */
 function aiPloysFor(g, op, decl) {
   if (isDeathwatch(op) && decl.kind === 'shoot' && dwAmmoWeapon(decl.weapon) && !op.acted.dwAmmoPick) {
-    const id = ['piercingCrits', 'devastating', 'severe', 'lethal', 'saturate'].find((id) => dwAmmoAvailable(g, op, id) && !decl.weapon.rules[id]);
+    // Special issue ammunition to suit the target: Saturate against cover, Blast on a cluster, Piercing Crits against a good save, else Lethal / Devastating.
+    const t = decl.target, c = t && shootCheck(g, op, t, decl.weapon);
+    const crowd = t ? foes(g, op).filter((e) => e !== t && edgeDist(e, t) <= 1).length - living(g, op.side).filter((f) => edgeDist(f, t) <= 1).length : 0;
+    const order = [c?.cover ? 'saturate' : null, crowd >= 1 ? 'blast' : null, t && tpl(t).save <= 3 ? 'piercingCrits' : null, 'lethal', 'devastating', 'severe', 'piercingCrits', 'saturate'].filter(Boolean);
+    const id = order.find((id) => dwAmmoAvailable(g, op, id) && !decl.weapon.rules[id]);
     if (id) doSelfAction(g, op, `dwAmmo_${id}`);
   }
   // Free ones first (Blades of Khaine Aspect Techniques): one per activation, so take the first that fits.
