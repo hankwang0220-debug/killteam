@@ -7,7 +7,7 @@ import {
   isMounted, sprintCheck, doSprint, doTurn, enterFromReserve, wbAiEmerge, moveStat,
   goreOf, sangOptions, useSang, bleedTargets, useBleed, canFavour, useFavour,
   resourceOptions, useResource,
-  MAX_TP, aplNow, CONTROL, OBJ_R, closeQuarters, hasPloy, carriables,
+  MAX_TP, aplNow, CONTROL, OBJ_R, closeQuarters, hasPloy, carriables, CHOICES,
 } from './game.js';
 import { isMandrake, doShadowPassage, shadowPassageCheck } from './mandrakes.js';
 import { isArchon, painOptions, usePain } from './archon.js';
@@ -31,6 +31,7 @@ import { nuncioWorth } from './rules/exaction.js';
 import { clampPath, findPath, moveCtx, wholeInchPath } from './path.js';
 import { shotOdds, meleeOdds } from './ai-odds.js';
 import { phCommsOk, phCommsChoose } from './rules/phobos.js';
+import { wcScrollBoons } from './rules/warpcoven.js';
 
 /** Benchmarks set legacy[side] to play that side with the previous AI (random ploys, no cover or objective planning). */
 export const aiTune = { legacy: [false, false], base: [false, false] };
@@ -762,6 +763,13 @@ function flurryPath(g, op) {
   } finally { delete op.acted.fgFlurry; }
 }
 
+/** Sorcerous Scrolls (Warpcoven): change the Sorcerer's boon (once per battle). */
+function spendScrolls(g, op, boon) {
+  doSelfAction(g, op, 'wcScrolls');
+  g.pending = (g.pending || []).filter((p) => p.id !== 'wcScrolls');
+  CHOICES.wcScrolls.apply(g, op.side, boon, { uid: op.uid });
+}
+
 /** What a friendly that's still to act could do with one more AP: its best shot, a fight, or a fighter's way in. */
 function boostValue(g, t) {
   if (engagedEnemies(g, t).length) return 6;
@@ -835,7 +843,27 @@ function aiTeamActions(g, op, can) {
     if (!op.blinkOn && !op.counter && !count1(op, 'reposition') && flagSaves(g, op, () => { op.blinkOn = true; }, () => { op.blinkOn = false; })) { doSelfAction(g, op, 'blinkToggle'); return true; } // (it flies: over the terrain in the way)
     if (op.blinkOn && op.counter) { doSelfAction(g, op, 'blinkToggle'); return true; }
   }
+  // Equipment, free: Ammo Resupply for anyone with a gun (it lasts the turning point: counteractions too);
+  // Extremis Mind-link (a free Control Edict) when it starts; Sorcerous Scrolls to the boon that fits what it's about to do.
+  if (can.ammoResupply && bestRanged(op, 0) > 0) return self('ammoResupply');
+  if (can.feMindLink) { const t = TARGET_ACTIONS.feMindLink.targets(g, op).sort((a, b) => boostValue(g, b) - boostValue(g, a))[0]; if (t && boostValue(g, t) >= 1 && target('feMindLink', t)) return true; }
+  if (can.wcScrolls) {
+    const marker = engaged && (g.objectives || []).some((m) => inControl(op, m));
+    const covered = shots.length && (shootCheck(g, op, shots[0].t, shots[0].w).cover || shootCheck(g, op, shots[0].t, shots[0].w).obscured);
+    const want = marker ? 'appendage' : covered ? 'sight' : farGoal && !shotNow ? 'flight' : engaged && prefersMelee(op) ? 'warpSwell' : null;
+    if (want && wcScrollBoons(g, op).includes(want)) { spendScrolls(g, op, want); return true; }
+  }
   if (op.ap < 1) return false;
+  // Photon Grenade (Pathfinders): -2" Move and no Dash on an enemy still to activate — a fighter closing in, or one heading for a marker.
+  if (can.pfPhoton && spare) {
+    const v = (e) => (prefersMelee(e) ? 3 : 1) + (living(g, side).some((f) => edgeDist(f, e) <= 10) ? 1 : 0) + ((g.objectives || []).some((m) => dist(e, m) <= 8 && !holdingObj(g, e)) ? 1 : 0);
+    const t = TARGET_ACTIONS.pfPhoton.targets(g, op).filter((e) => e.ready && !e.pfPhoton).sort((a, b) => v(b) - v(a))[0];
+    if (t && v(t) >= 3 && target('pfPhoton', t)) return true;
+  }
+  // Move With Barricade: a shooter with only a short way to go takes its cover along.
+  if (can.mvBarricade && !prefersMelee(op) && goal && !engaged && seen && dist(op, goal) <= Math.max(1, moveStat(g, op) - 2) + 1) return self('mvBarricade');
+  // Advanced Camouflage: Concealed in cover with its last AP, not a valid target beyond 2" until it activates again.
+  if (can.spCamo && op.order === 'conceal' && op.ap <= 1 && !engaged && seen && !shotNow) return self('spCamo');
   // Attacks of their own.
   if (can.rvLunge) { // Toxic Lunge: D3+2 and Poison on an enemy within 2"
     const t = TARGET_ACTIONS.rvLunge.targets(g, op).sort((a, b) => a.wounds - b.wounds)[0];
