@@ -128,7 +128,7 @@ const place = (o, x, y) => { o.x = x; o.y = y; return o; };
   const e = foe(g); place(t, 10, 10); place(e, 14, 10); g.phase = 'strategy'; g.stratTurn = 0;
   const wounds = e.wounds; assert(S.spStarshellOk(g, 0)); assert(S.spStarshell(g, 0));
   const c = arena({ equip: ['spCamo'] }), cc = get(c, 'spTrooperC'); place(cc, 10, 10); c.ops.filter((o) => o.side === 1).forEach((o) => place(o, 28, 20)); G.activate(c, cc);
-  assert(can(c, cc, 'spCamo')); G.doSelfAction(c, cc, 'spCamo'); assert(cc.spCamoOn);
+  assert(can(c, cc, 'spCamo')); G.doSelfAction(c, cc, 'spCamo'); assert(cc.spCamoOn); assert.equal(cc.ap, G.tpl(cc).apl - 1, 'costs 1AP');
   const guide = G.newGame({ teams: ['spectres', 'angels'], ai: null, equip: [['ammo', 'mines', 'comms', 'utility', 'razorWire'], []] });
   assert.equal(guide.equip[0].length, 5, 'with a Guide: a fifth option (terrain / Ammo Cache)');
   const noGuide = G.newGame({ teams: ['spectres', 'angels'], ai: null, roster: [{ spGuideC: 'spTrooperC' }], equip: [['ammo', 'mines', 'comms', 'utility', 'razorWire'], []] });

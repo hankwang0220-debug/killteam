@@ -863,7 +863,7 @@ function aiTeamActions(g, op, can) {
   // Move With Barricade: a shooter with only a short way to go takes its cover along.
   if (can.mvBarricade && !prefersMelee(op) && goal && !engaged && seen && dist(op, goal) <= Math.max(1, moveStat(g, op) - 2) + 1) return self('mvBarricade');
   // Advanced Camouflage: Concealed in cover with its last AP, not a valid target beyond 2" until it activates again.
-  if (can.spCamo && op.order === 'conceal' && op.ap <= 1 && !engaged && seen && !shotNow) return self('spCamo');
+  if (can.spCamo && op.order === 'conceal' && op.ap <= 1 && !engaged && !shotNow && (seen || !goal || holdingObj(g, op))) return self('spCamo'); // (seen now, or staying put anyway)
   // Attacks of their own.
   if (can.rvLunge) { // Toxic Lunge: D3+2 and Poison on an enemy within 2"
     const t = TARGET_ACTIONS.rvLunge.targets(g, op).sort((a, b) => a.wounds - b.wounds)[0];

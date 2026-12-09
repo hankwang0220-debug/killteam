@@ -2,7 +2,7 @@
 // the ploys and the faction equipment. game.js calls these hooks; the team data is in data/spectres.js.
 // (Careful: game.js and this module import each other, so nothing here may use a top-level const while the modules load —
 // everything is a function declaration, and register functions only use hoisted functions.)
-import { CHOICES, needChoice, abilityArmed, ffReady, playerPicks, ACTIONS, TARGET_ACTIONS, CONTROL, autoFF, changeApl, d6, edgeDist, engagedEnemies, foes, forcedShot, getOp, handOff, hasPloy, ffArmed, isEngaged, living, log, opName, radius, shootCheck, team, tpl, visibility, weaponsFor, boardOf, deployZones, territoryOf, moveStat, aplNow } from './game.js';
+import { CHOICES, needChoice, spend, abilityArmed, ffReady, playerPicks, ACTIONS, TARGET_ACTIONS, CONTROL, autoFF, changeApl, d6, edgeDist, engagedEnemies, foes, forcedShot, getOp, handOff, hasPloy, ffArmed, isEngaged, living, log, opName, radius, shootCheck, team, tpl, visibility, weaponsFor, boardOf, deployZones, territoryOf, moveStat, aplNow } from './game.js';
 import { dist, distPointRect } from './geometry.js';
 import { bestStep, stepTo } from './sanctifiers.js';
 import { SPECTRES_TEAM, SP_OVERWATCH, SP_EXTRA_EQUIPMENT, spectresRosterError } from './data/spectres.js';
@@ -111,6 +111,7 @@ export function spActions(g, op, add) {
 }
 export function spSelf(g, op, id) {
   if (id !== 'spCamo') return false;
+  spend(g, op, id); // (1AP)
   op.spCamoOn = true;
   note(g, op.side, `${opName(op, 'zh')} 先進偽裝：到下次啟動前，隱蔽且在掩護中時，2" 外不能被選為目標`, `${opName(op, 'en')} Advanced Camouflage: until its next activation, Concealed and in cover it can't be targeted beyond 2"`);
   return true;
