@@ -3,7 +3,7 @@
 // game.js calls these hooks; the team data is in data/legion.js.
 // (Careful: game.js and this module import each other, so nothing here may use a top-level const while the modules load —
 // everything is a function declaration, and register functions only use hoisted functions.)
-import { CHOICES, needChoice, ACTIONS, OBJ_R, CONTROL, abilityArmed, actionCost, aplNow, applyDamage, autoFF, boardOf, canActivateOp, d3, d6, deployZones, edgeDist, ffArmed, ffOn, ffReady, foes, hasPloy, isEngaged, living, log, opName, radius, spend, territoryOf, tpl, visibility, playerPicks } from './game.js';
+import { CHOICES, needChoice, ACTIONS, OBJ_R, CONTROL, abilityArmed, actionCost, aplNow, applyDamage, autoFF, boardOf, d3, d6, deployZones, edgeDist, ffArmed, ffOn, ffReady, foes, hasPloy, isEngaged, living, log, opName, radius, spend, territoryOf, tpl, visibility, playerPicks } from './game.js';
 import { dist, distPointRect } from './geometry.js';
 import { moveCtx } from './path.js';
 import { LEGION_TEAM, legionRosterError } from './data/legion.js';
@@ -179,8 +179,8 @@ export function ldPloyBought(g, side, ploy) {
 /** Reserves wait until no other friendly in the killzone can be activated. */
 export function ldReadyFilter(g, side, ready) {
   if (g.teams[side] !== 'legion') return ready;
-  const others = living(g, side).some((o) => !o.ldReserve && canActivateOp(g, o));
-  return others ? ready.filter((o) => !o.ldReserve) : ready;
+  // (Only operatives that can actually be activated now count: one held back by an enemy effect, e.g. the Omni-scrambler, doesn't.)
+  return ready.some((o) => !o.ldReserve) ? ready.filter((o) => !o.ldReserve) : ready;
 }
 export function ldActivate(g, op) {
   if (!isLD(op)) return;

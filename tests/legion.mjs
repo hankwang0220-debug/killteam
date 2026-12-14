@@ -179,6 +179,14 @@ const start = (g, o) => { g.active = null; G.activate(g, o); return o; };
   assert.deepEqual(p2.dice.map((d) => d.v), [2, 2], 'not outside your territory');
 }
 
+// Reserves may go when the operatives in the killzone are ready but held back by an enemy effect (e.g. the Omni-scrambler).
+{
+  const g = arena({ tp: 2 }), sgt = get(g, 'ldSergeantB'), [a] = all(g, 'ldSpectral');
+  reserve(a);
+  assert.deepEqual(L.ldReadyFilter(g, 0, [sgt, a]), [sgt]);
+  assert.deepEqual(L.ldReadyFilter(g, 0, [a]), [a], 'the Sergeant is ready but cannot be activated now');
+}
+
 // Vexilla Mortis: a friendly within 6" of the Ancient gets +1 PYROMORTIS for the turning point (once per TP).
 {
   const g = arena({ tp: 1 }), anc = get(g, 'ldAncient'), [a, b] = all(g, 'ldSpectral');
