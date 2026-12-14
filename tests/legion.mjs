@@ -149,6 +149,36 @@ const start = (g, o) => { g.active = null; G.activate(g, o); return o; };
   assert(!G.weaponsFor(g2, inc).find((x) => x.id === 'ldFlamerS').rules.heavy, 'Burning Vanguard');
 }
 
+// A drop-zone arrival still removes one marker (any one: the least forward); Flaming Vengeance's +1 ends with the activation.
+{
+  const g = arena({ tp: 2 }), sgt = get(g, 'ldSergeantB'), [a] = all(g, 'ldSpectral');
+  g.ops.filter((o) => o.side === 0 && o !== sgt).forEach(reserve);
+  sgt.ready = false;
+  g.ld.marks[0] = [{ x: 9, y: 4 }, { x: 7, y: 16 }];
+  start(g, a);
+  assert(L.ldDoMat(g, a, { x: 3, y: 10 }, 'pyro'));
+  assert.deepEqual(L.ldMarks(g, 0), [{ x: 9, y: 4 }], 'the marker nearest the drop zone is removed');
+  assert.equal(L.ldLevel(g, a), 3);
+  G.endActivation(g);
+  assert.equal(L.ldLevel(g, a), 2, '+1 PYROMORTIS only until the end of that activation');
+}
+
+// The Emperor's Wrath while retaliating against an enemy within your territory: Ceaseless.
+{
+  const g = arena({ tp: 1 }), sp = get(g, 'ldSpectral'), e = foe(g);
+  Object.assign(e, { x: 8, y: 10 });
+  const pool = { dice: [{ v: 2, res: 'miss' }, { v: 2, res: 'miss' }, { v: 5, res: 'norm' }], crits: 0, norms: 1 };
+  const tally = (p) => { p.norms = 0; p.crits = 0; for (const d of p.dice) { d.res = d.v === 6 ? 'crit' : d.v >= 3 ? 'norm' : 'miss'; if (d.res === 'crit') p.crits++; if (d.res === 'norm') p.norms++; } };
+  const cp = g.cp[0];
+  dice([4, 6], () => L.ldRoll(g, sp, pool, tally, null, e));
+  assert.equal(g.cp[0], cp - 1, 'the ploy is spent');
+  assert.deepEqual(pool.dice.map((d) => d.v), [4, 6, 5], 'both 2s re-rolled');
+  const far = arena({ tp: 1 }), s2 = get(far, 'ldSpectral'), e2 = foe(far);
+  const p2 = { dice: [{ v: 2, res: 'miss' }, { v: 2, res: 'miss' }], crits: 0, norms: 0 };
+  L.ldRoll(far, s2, p2, tally, null, e2);
+  assert.deepEqual(p2.dice.map((d) => d.v), [2, 2], 'not outside your territory');
+}
+
 // Vexilla Mortis: a friendly within 6" of the Ancient gets +1 PYROMORTIS for the turning point (once per TP).
 {
   const g = arena({ tp: 1 }), anc = get(g, 'ldAncient'), [a, b] = all(g, 'ldSpectral');

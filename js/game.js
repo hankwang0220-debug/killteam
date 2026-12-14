@@ -6127,7 +6127,7 @@ export function* fightFlow(g, op, weapon, target, interactive = false) {
   vdRoll(g, op, aRoll, tally); vdRoll(g, target, dRoll, tally); // Wraithbone Talisman (Void-dancer Troupe)
   pmCurse(g, op, target, dRoll, tally); pmCurse(g, target, op, aRoll, tally); // Curse of Rot (Plague Marines)
   adRoll(g, op, aRoll, tally); adRoll(g, target, dRoll, tally); // Purity Seals (Angels of Death)
-  ldRoll(g, op, aRoll, tally, target); ldRoll(g, target, dRoll, tally, null); // Burning Malice (fighting only), Seals of Execration (Legion of the Damned)
+  ldRoll(g, op, aRoll, tally, target); ldRoll(g, target, dRoll, tally, null, op); // Burning Malice (fighting only), Seals of Execration (Legion of the Damned)
   phRoll(g, op, aRoll, tally); phRoll(g, target, dRoll, tally); // Purity Seals (Phobos)
   feRoll(g,op,aRoll,true);feRoll(g,target,dRoll,true);
   wcFateRoll(g, [[op, aRoll], [target, dRoll]]); // Fate Itself Is My Weapon (Warpcoven)

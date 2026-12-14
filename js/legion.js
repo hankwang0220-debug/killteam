@@ -234,8 +234,9 @@ export function ldDoMat(g, op, p, mode = 'normal') {
   if (mode === 'pyro') op.acted.ldPyro = 1;
   if (!c.zone || isEngaged(g, op)) op.order = 'engage';
   op.orderSet = true;
-  if (c.mark != null) g.ld.marks[side].splice(c.mark, 1);
-  else if (!c.zone) g.ld.marks[side].shift();
+  // Remove one Manifestation marker: the one in its control range, or any one if it was set up wholly within the drop zone.
+  if (!c.zone && c.mark != null) g.ld.marks[side].splice(c.mark, 1);
+  else if (g.ld.marks[side].length) { const i = c.mark ?? leastMark(g, side); g.ld.marks[side].splice(i, 1); }
   const a = g.ld.arrived[side];
   if (a.tp !== g.tp) { a.tp = g.tp; a.n = 0; }
   a.n++;
@@ -249,6 +250,13 @@ export function ldDoMat(g, op, p, mode = 'normal') {
   vexilla(g, op);
   refresh(g, op);
   return true;
+}
+/** The marker given up for a drop-zone arrival: the one nearest the drop zone (the least forward). */
+function leastMark(g, side) {
+  const m = ldMarks(g, side);
+  let best = 0;
+  for (let i = 1; i < m.length; i++) if (zoneDist(g, side, m[i]) < zoneDist(g, side, m[best])) best = i;
+  return best;
 }
 /** Candidate spots for materialising: around each Manifestation marker, then the drop zone. */
 function spots(g, op) {
@@ -333,9 +341,22 @@ export function ldShot(g, op, weapon) {
   note(g, op.side, '鬼魂彈：本次射擊「飽和」與 1"「毀滅 1」', 'Gheist Shells: Saturate and 1" Devastating 1 for this Shoot');
 }
 /** After the attack dice are rolled: Burning Malice, then Seals of Execration. */
-export function ldRoll(g, op, pool, retally, target) {
+export function ldRoll(g, op, pool, retally, target, attacker = null) {
   if (!isLD(op) || !g.ld || !pool) return;
   const side = op.side;
+  // The Emperor's Wrath while retaliating against an enemy within your territory: Ceaseless (re-roll the misses of one result).
+  if (attacker && attacker.side !== side && territoryOf(g, attacker) === side) {
+    const miss = pool.dice.filter((d) => !d.auto && !d.rr && d.res === 'miss');
+    const counts = {};
+    for (const d of miss) counts[d.v] = (counts[d.v] || 0) + 1;
+    const v = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+    if (v != null && (playerPicks(g, side) || miss.length >= 2) && autoFF(g, side, 'ldWrath')) {
+      const old = [];
+      for (const d of miss.filter((x) => String(x.v) === v)) { old.push(d.v); d.v = d6(); d.rr = true; }
+      retally(pool);
+      note(g, side, `帝皇之怒（反擊）：${opName(op, 'zh')}「無休」重擲 ${old.length} 顆 ${v}`, `The Emperor's Wrath (retaliating): ${opName(op, 'en')} Ceaseless re-rolls ${old.length} × ${v}`);
+    }
+  }
   if (target && target.side !== side && hasPloy(g, side, 'ldMalice') && g.ld.malice[side] > 0 && pool.crits + pool.norms < ldLevel(g, op)) {
     const m = pool.dice.filter((d) => !d.auto && !d.rr && d.res === 'miss').sort((a, b) => a.v - b.v)[0];
     if (m) {
@@ -395,6 +416,10 @@ function burst(g, op, who) {
 export function ldEnd(g, op) {
   if (!op || !isLD(op) || !g.ld || op.dead) return;
   const kills = op.ldKillN || 0, counter = !!op.counter;
+  const pyro = !!op.acted?.ldPyro;
+  try { endTests(g, op, kills, counter); } finally { if (pyro && op.acted) op.acted.ldPyro = 0; } // (Flaming Vengeance: until the end of that activation)
+}
+function endTests(g, op, kills, counter) {
   op.ldKillN = 0;
   let failed = false;
   if (kills > 0 && ldLevel(g, op) >= 4) {
