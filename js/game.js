@@ -4925,6 +4925,7 @@ function tally(pool) {
     // Acts of Faith (Novitiates): Blessing keeps a normal as a crit, Intervention a fail as a normal.
     if (d.faith === 'crit' && d.res === 'norm') d.res = 'crit';
     if (d.faith === 'norm' && d.res === 'miss') d.res = 'norm';
+    if (d.nzKeep && d.res !== 'crit') d.res = d.nzKeep; // (Orks Is Never Beaten: retained without rolling)
   }
   let crits = dice.filter((d) => d.res === 'crit').length;
   let norms = dice.filter((d) => d.res === 'norm').length;
@@ -5674,7 +5675,7 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
   if (playerPicks(g, target.side)) { defRules.digInManual = true; defRules.rerollManual = true; defRules.relentlessManual = true; } // (and Dig In!-type, Void Armour and re-roll-any defence re-rolls)
   const d = rollPool(defDice - coverN - coverC, rules.soulstrike ? aplNow(g, target) : save, hasTactic(g, target, 'hardy') || rtArmour(g, target) ? 5 : 6, defRules, chainPost(post, scryPost(g, target, 'protect'))); // (Scry: Protection)
   feDefence(g,target,d);
-  nzNeverBeaten(g, op, target, a, d, tally); // Orks Is Never Beaten (Nobz Mob)
+  nzLucky(g, target, d, tally, a.dice); nzNeverBeaten(g, op, target, a, d, tally, coverN + coverC); // Orks Is Never Beaten (Nobz Mob)
   // Unstinting, Immovable (Dire Avenger Aspect Technique): two or more fails — discard one, retain another as a normal save.
   if (tpl(target).aspect === 'da' && d.dice.filter((x) => x.res === 'miss').length >= 2 && autoFF(g, target.side, 'avUnstinting', target)) {
     const m = d.dice.find((x) => x.res === 'miss'); m.res = 'norm'; m.indo = true; d.norms++; // (the other fail is the one discarded)

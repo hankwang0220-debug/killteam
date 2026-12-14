@@ -182,6 +182,50 @@ const away = (g, ...keep) => { for (const o of g.ops) if (!keep.includes(o)) { o
   assert(e.wounds < w, 'the bag of bombs exploded');
 }
 
+// Skav Squig: a failed roll doesn't use it up; a roll above the APL takes 1 AP and does.
+{
+  const g = arena({ equip: ['nzSkav'] }), nob = get(g, 'nzDakka'), e = foe(g);
+  away(g, nob, e); nob.reserve = e.reserve = false;
+  nob.x = 10; nob.y = 10; e.x = 14; e.y = 10;
+  dice([1], () => start(g, e));
+  assert.equal(e.ap, G.aplNow(g, e), 'no effect');
+  assert.equal(g.nz.skav[0], false, 'not used up on a fail');
+  e.ready = true; e.activated = false;
+  dice([6], () => start(g, e));
+  assert.equal(e.ap, G.aplNow(g, e) - 1, '-1 APL');
+  assert.equal(g.nz.skav[0], true, 'used up');
+}
+
+// Orks Is Never Beaten: unrolled attack dice keep defence dice as the same kind, minus retained cover saves.
+{
+  const g = arena(), nob = get(g, 'nzDakka'), e = foe(g);
+  g.ploys[0].push('nzNeverBeaten');
+  const re = (p) => { for (const x of p.dice) x.res = x.nzKeep || (x.v >= 5 ? 'norm' : 'miss'); p.crits = p.dice.filter((x) => x.res === 'crit').length; p.norms = p.dice.filter((x) => x.res === 'norm').length; };
+  const a = { dice: [{ v: '✓', auto: true, res: 'crit' }, { v: '✓', auto: true, res: 'norm' }] };
+  const mk = () => { const d = { dice: [{ v: 1 }, { v: 2 }, { v: 3 }], rules: {} }; re(d); return d; };
+  let d = mk(); N.nzNeverBeaten(g, e, nob, a, d, re, 0);
+  assert.equal(d.crits, 1); assert.equal(d.norms, 1);
+  d = mk(); N.nzNeverBeaten(g, e, nob, a, d, re, 1);
+  assert.equal(d.crits, 1); assert.equal(d.norms, 0, 'the cover save counts');
+}
+
+// Stop Mukkin' About! can pick the Killa Boss itself.
+{
+  const g = arena(), k = get(g, 'nzKillaCK');
+  away(g, k); k.reserve = false; k.x = 10; k.y = 10;
+  g.phase = 'strategy';
+  const ch = G.CHOICES?.nzMukkin;
+  if (ch) assert(ch.options(g, 0).some((o) => o.value === k.uid), 'Killa can rile itself');
+}
+
+// Lucky Grot on defence dice: a fail copies the opponent's best attack die.
+{
+  const g = arena(), grot = get(g, 'nzGunGrot');
+  const d = { dice: [{ v: 1, res: 'miss' }, { v: 2, res: 'miss' }], success: 5, critOn: 6, crits: 0, norms: 0, rules: {} };
+  N.nzLucky(g, grot, d, null, [{ v: 6, res: 'crit' }, { v: 3, res: 'norm' }]);
+  assert.equal(d.crits, 1, 'copied the 6');
+}
+
 // The computer plays a few full games with the team on either side.
 for (const [teams, n] of [[['nobzMob', 'kommandos'], 0], [['legion', 'nobzMob'], 1]]) {
   const g = G.newGame({ teams, ai: null, equip: n ? [[], ['nzPoles', 'nzMek']] : [['nzSkav', 'nzArmour'], []] });

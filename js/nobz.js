@@ -103,7 +103,7 @@ export function nzFightStart(g, f, op, target, aRoll, dRoll) {
     }
   }
   // Lucky Grot: change one attack die to match another, then the fails are discarded.
-  for (const [o, roll] of [[op, aRoll], [target, dRoll]]) if (isGrot(o)) { nzLucky(g, o, roll); const s = o === op ? f.A : f.D; s.c = roll.crits; s.n = roll.norms; }
+  for (const [o, roll] of [[op, aRoll], [target, dRoll]]) if (isGrot(o)) { nzLucky(g, o, roll, null, (o === op ? dRoll : aRoll).dice); const s = o === op ? f.A : f.D; s.c = roll.crits; s.n = roll.norms; }
 }
 function getWeapon(o, s) { return s.weaponSnapshot || tpl(o).weapons.find((w) => w.id === s.w) || bestMelee(o); }
 /** 'Ard Git (Klobber Boss): fighting or retaliating, Normal and Critical Dmg of 3+ inflicts 1 less on it. */
@@ -270,29 +270,39 @@ export function nzMenaceRoll(g, op, pool, rules, retally) {
   return false;
 }
 /** Lucky Grot (firefight ploy): a Grot's fail becomes a copy of its best die; its other fails are discarded (not re-rolled). */
-export function nzLucky(g, op, pool, retally = null) {
-  if (!isGrot(op) || pool.crits + pool.norms === 0) return;
+export function nzLucky(g, op, pool, retally = null, others = []) {
+  if (!isGrot(op) || g.counter) return;
   const misses = pool.dice.filter((d) => d.res === 'miss' && !d.auto);
   if (!misses.length) return;
-  const best = pool.dice.filter((d) => !d.auto && d.res !== 'miss').sort((a, b) => b.v - a.v)[0];
-  if (!best || !autoFF(g, op.side, 'nzLucky')) return;
-  misses[0].v = best.v; misses[0].nzLuck = true;
+  // Match the best numeric die in the sequence (own dice, or the opponent's for defence dice) — only worth it if that one succeeds.
+  const vals = [...pool.dice.filter((d) => !d.auto && d.res !== 'miss').map((d) => d.v), ...others.filter((d) => !d.auto && typeof d.v === 'number').map((d) => d.v)];
+  const v = Math.max(0, ...vals.filter((x) => typeof x === 'number'));
+  if (!v || v < pool.success || !autoFF(g, op.side, 'nzLucky')) return;
+  misses[0].v = v; misses[0].nzLuck = true;
   for (const d of pool.dice) d.rr = true;
   pool.rules.punishing = false;
   if (retally) retally(pool);
-  else { misses[0].res = best.res; if (best.res === 'crit') pool.crits++; else pool.norms++; }
-  note(g, op.side, `幸運格羅特：${opName(op, 'zh')} 一顆失敗骰改成 ${best.v}，其餘失敗骰捨棄`, `Lucky Grot: one of ${opName(op, 'en')}'s fails becomes a ${best.v}, the other fails are discarded`);
+  else { misses[0].res = v >= (pool.critOn || 6) ? 'crit' : 'norm'; if (misses[0].res === 'crit') pool.crits++; else pool.norms++; }
+  note(g, op.side, `幸運格羅特：${opName(op, 'zh')} 一顆失敗骰改成 ${v}，其餘失敗骰捨棄`, `Lucky Grot: one of ${opName(op, 'en')}'s fails becomes a ${v}, the other fails are discarded`);
 }
 /** Orks Is Never Beaten (strategy ploy): a Nob being shot mirrors the attacker's unrolled, re-rolled and Punishing dice. */
-export function nzNeverBeaten(g, op, target, a, d, retally) {
+export function nzNeverBeaten(g, op, target, a, d, retally, cover = 0) {
   if (!isNob(target) || !hasPloy(g, target.side, 'nzNeverBeaten')) return;
-  const auto = a.dice.filter((x) => x.auto).length, rr = a.dice.filter((x) => x.rr && !x.auto && !x.nzx).length, pun = a.dice.filter((x) => x.pun).length;
-  if (!auto && !rr && !pun) return;
+  const autoC = a.dice.filter((x) => x.auto && x.res === 'crit').length, autoN = a.dice.filter((x) => x.auto && x.res !== 'crit').length;
+  const rr = a.dice.filter((x) => x.rr && !x.auto && !x.nzx).length;
+  const punC = a.dice.filter((x) => x.pun && x.res === 'crit').length, punN = a.dice.filter((x) => x.pun && x.res !== 'crit').length;
+  if (!autoC && !autoN && !rr && !punC && !punN) return;
   for (const x of d.dice.filter((y) => !y.rr && y.res === 'miss').sort((p, q) => p.v - q.v).slice(0, rr)) { x.v = d6(); x.rr = true; }
   retally(d);
-  let keep = auto + pun;
-  for (const x of d.dice) if (keep > 0 && x.res === 'miss') { x.faith = 'norm'; keep--; }
-  retally(d);
+  // Unrolled attack dice: retain that many defence dice as the same kind (retained cover saves count towards it, normals first).
+  let left = cover, kc = autoC, kn = autoN;
+  const useN = Math.min(left, kn); kn -= useN; left -= useN; kc -= Math.min(left, kc);
+  const want = [...Array(kc + punC).fill('crit'), ...Array(kn + punN).fill('norm')];
+  for (const kind of want) {
+    const x = d.dice.find((y) => y.res === 'miss' && !y.nzKeep) || (kind === 'crit' ? d.dice.find((y) => y.res === 'norm' && !y.nzKeep) : null);
+    if (!x) break;
+    x.nzKeep = kind; retally(d);
+  }
   note(g, target.side, `歐克永不敗：${opName(target, 'zh')} 跟著保留／重擲防禦骰`, `Orks Is Never Beaten: ${opName(target, 'en')} mirrors the attack dice`);
 }
 /** Burn (big skorcha): everyone visible in the burn zone between the shooter and the Burn marker (placed on the target), nearest first. */
@@ -403,9 +413,8 @@ export function nzActivate(g, op) {
   if (op.side > 1 || !on(g, side) || !equip(g, side, 'nzSkav') || g.nz.skav[side] || !abilityArmed(g, side, 'nzSkav')) return;
   if (aplNow(g, op) < 2 || aplNow(g, op) < tpl(op).apl || tpl(op).wounds < 8 || op.ap < 1) return;
   if (!living(g, side).some((n) => isNob(n) && n.x > -50 && edgeDist(n, op) <= 6 && visibility(g, n, op).visible)) return;
-  g.nz.skav[side] = true;
   const r = d6(), hit = r > aplNow(g, op);
-  if (hit) op.ap = Math.max(0, op.ap - 1);
+  if (hit) { op.ap = Math.max(0, op.ap - 1); g.nz.skav[side] = true; } // (used up only when it works)
   note(g, side, `斯卡夫史奎格：${opName(op, 'zh')} 擲 ${r}${hit ? '，本次啟動 APL -1' : '，沒有效果'}`, `Skav Squig: ${opName(op, 'en')} rolls ${r}${hit ? ' — -1 APL this activation' : ' — no effect'}`);
 }
 export function nzEnd(g, op) {
@@ -424,7 +433,7 @@ export function nzStrategy(g) {
 }
 function muckTargets(g, side) {
   const k = living(g, side).find((o) => tpl(o).nzKilla && o.x > -50);
-  return k ? living(g, side).filter((o) => isNob(o) && o !== k && !o.nzRiled && o.x > -50 && edgeDist(o, k) <= 6 && visibility(g, k, o).visible) : [];
+  return k ? living(g, side).filter((o) => isNob(o) && !o.nzRiled && o.x > -50 && (o === k || edgeDist(o, k) <= 6 && visibility(g, k, o).visible)) : [];
 }
 export function nzChoices() {
   CHOICES.nzKustom = {
