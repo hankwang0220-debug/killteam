@@ -148,6 +148,18 @@ export function renderBoard(g, ui) {
   }
   // Drop markers (Tempestus Aquilons)
   for (const side of [0, 1]) for (const m of g.aq?.drop?.[side] || []) s.push(`<g pointer-events="none"><circle cx="${f(m.x)}" cy="${f(m.y)}" r="3" fill="${team(g, side).color}" fill-opacity="0.07" stroke="${team(g, side).color}" stroke-width="0.08" stroke-dasharray="0.4 0.3"/><circle cx="${f(m.x)}" cy="${f(m.y)}" r="0.45" fill="${team(g, side).color}"/><text x="${f(m.x)}" y="${f(m.y + 0.3)}" text-anchor="middle" font-size="0.8" fill="#fff">▼</text></g>`);
+  // Manifestation markers (Legion of the Damned), and the manifestation range while it matters (placing markers, materialising).
+  for (const side of [0, 1]) {
+    if (g.teams[side] !== 'legion' || !g.ld) continue;
+    const col = team(g, side).color, act = g.active != null ? g.ops.find((o) => o.uid === g.active) : null;
+    const showRange = (g.phase === 'strategy' && (g.pending || []).some((p) => p.side === side && p.id === 'ldMark')) || (act?.side === side && act.ldReserve);
+    if (showRange) {
+      const z = (g.deploy || DEPLOY)[side], R = 2 * Math.max(1, g.tp || 1), B = boardOf(g);
+      const x0 = Math.max(0, z.x0 - R), y0 = Math.max(0, (z.y0 ?? 0) - R), x1 = Math.min(B.w, z.x1 + R), y1 = Math.min(B.h, (z.y1 ?? B.h) + R);
+      s.push(`<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" rx="${f(Math.min(R, 3))}" fill="${col}" fill-opacity="0.08" stroke="${col}" stroke-width="0.1" stroke-dasharray="0.5 0.3" pointer-events="none"/>`);
+    }
+    for (const m of g.ld.marks[side] || []) s.push(`<g pointer-events="none"><circle cx="${f(m.x)}" cy="${f(m.y)}" r="${f(OBJ_R + CONTROL)}" fill="${col}" fill-opacity="0.07" stroke="${col}" stroke-width="0.08" stroke-dasharray="0.3 0.2"/><circle cx="${f(m.x)}" cy="${f(m.y)}" r="${f(OBJ_R)}" fill="${col}"/><text x="${f(m.x)}" y="${f(m.y + 0.28)}" text-anchor="middle" font-size="0.75" fill="#fff">🔥</text></g>`);
+  }
   // Storm markers (Wolf Scouts): 6" around them is the storm.
   for (const side of [0, 1]) { const m = g.ws?.storm?.[side]; if (m) s.push(`<g pointer-events="none"><circle cx="${f(m.x)}" cy="${f(m.y)}" r="6" fill="${team(g, side).color}" fill-opacity="0.06" stroke="${team(g, side).color}" stroke-width="0.1" stroke-dasharray="0.6 0.4"/><circle cx="${f(m.x)}" cy="${f(m.y)}" r="0.5" fill="${team(g, side).color}"/><text x="${f(m.x)}" y="${f(m.y + 0.3)}" text-anchor="middle" font-size="0.8" fill="#fff">ϟ</text></g>`); }
   // Tunnel (Raveners): numbered markers and the 2"-wide strips between consecutive ones.

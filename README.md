@@ -30,6 +30,14 @@ The implementation includes Veteran Astartes, selected Special Issue Ammunition,
 
 Run the Deathwatch checks with `node tests/deathwatch.mjs`; they cover selection, costs, counteractions, ammo, abilities, equipment and complete battles with several rosters.
 
+## Legion of the Damned（咒縛軍團）
+
+咒縛軍團已加入選隊與對戰，依官方 team rules PDF 匯入五種特工（士官兩種武器組合、槍手兩種、旗手、焚化者與幽魂軍團兵）、武器數值、四項策略計謀、四項交戰計謀與四項陣營裝備。預設八人為一名士官與七名特工；槍手、旗手與焚化者各限一名，其餘名額可改為幽魂軍團兵。PDF 沒有列出計謀的 CP，本模擬器一律以 1CP 計。
+
+Arrive in Time of Need: only the Sergeant and one other operative are set up; the rest wait in reserve. In TP1-3 each Legion player places two Manifestation markers wholly within manifestation range (2×TP" from the drop zone) as a strategic gambit. Reserves activate only when no other friendly in the killzone can, and materialise (a Reposition, or for Spectral Legionnaires a Dash / +1 PYROMORTIS via Flaming Vengeance) wholly within the drop zone or within range contesting a marker, which is then removed; at most two per turning point, after which the remaining reserves are expended. PYROMORTIS equals the TP (max 4, never above TP+1): level 2 sets APL to 3 and allows counteracting regardless of order, level 3 allows two Shoots (one with a bolt weapon) or two Fights, level 4 adds +1 to both Dmg stats and a dematerialise test after kills. Iron Halo, Grasp of Reality, Vexilla Mortis, the Ancient's control bonus and Burning Vanguard are automated; the computer places markers and chooses where and how to materialise.
+
+Run `node tests/legion.mjs` to check the roster, set-up, markers, materialising, PYROMORTIS levels, ploys, equipment and complete AI battles.
+
 ## Mandrakes
 
 曼德拉（Mandrakes）已加入選隊與對戰，依使用者提供的 January 2026 官方 PDF 匯入六種特工、武器數值、四項策略計謀、四項交戰計謀與四項陣營裝備。預設九人為一名 Nightfiend、四名各不重複的專家與四名 Warrior；每個專家名額可改為 Warrior。一盒成軍／目前可購買的資訊依使用者提供，次要任務為 Recon / Infiltration。
@@ -296,7 +304,7 @@ The 3D page also has Maps and Equipment tabs (`js/terrain3d.js`). Maps shows eve
 
 Team-specific model details live in `js/models3d-teams.js` (`body` adds parts to a finished figure, `weapon` adds parts to ranged weapons): gear and silhouettes such as backpacks and power packs, cables, purity seals, belts and pouches, cloaks and hoods, helmets and crests, trophies, horns, tentacles, jump packs and wings, plus per-operative props (vox sets, medic packs, banners, bayonets, markerlights). No faction logos or emblems are modelled — only generic ornaments (plain plates, bosses, rings, gems and stripes) — to stay clear of Games Workshop's trademarks.
 
-Colour schemes follow the official Games Workshop studio photos (checked against the product images): for example white-armoured Pathfinders, pale Kroot with brick-red quills, slate-grey Death Korps, teal-and-gold Rubric Marines, Ultramarine-blue Phobos, pale-olive Kasrkin, Black Legion Legionaries, gunmetal Battleclade servitors, pale Goremonger cultists, grey Hernkyn Yaegirs, black-silver-red Celestian Insidiants, grey-maroon Brood Brothers, pale Mandrakes with green glow, midnight-blue Murderwing, gunmetal Wrecka Krew, dark Scouts, blue-violet Raveners, rust-brown Spectres, gunmetal-and-tan Aquilons, white-and-red XV26 Stealth Battlesuits, dark-teal Kabalites and teal-and-maroon Corsairs.
+Colour schemes follow the official Games Workshop studio photos (checked against the product images): for example white-armoured Pathfinders, pale Kroot with brick-red quills, slate-grey Death Korps, teal-and-gold Rubric Marines, Ultramarine-blue Phobos, pale-olive Kasrkin, Black Legion Legionaries, gunmetal Battleclade servitors, pale Goremonger cultists, grey Hernkyn Yaegirs, black-silver-red Celestian Insidiants, grey-maroon Brood Brothers, pale Mandrakes with green glow, black-and-bone Legion of the Damned wreathed in flame, midnight-blue Murderwing, gunmetal Wrecka Krew, dark Scouts, blue-violet Raveners, rust-brown Spectres, gunmetal-and-tan Aquilons, white-and-red XV26 Stealth Battlesuits, dark-teal Kabalites and teal-and-maroon Corsairs.
 
 Model sizes follow the physical miniatures, not the background lore (top of head): human infantry 31mm, Sisters of Battle 33mm, Firstborn/Chaos Marines 36mm, Primaris Marines 40mm, Scouts about 33mm, Ork Boyz 37mm and Boss Nobs about 45mm (51mm to the top of the model). Sources: the danireon.com scale guide and ScaleMini's measured models. Kinds without a measured source (Eldar, Kroot, Votann, Ratlings, Ogryns, Necrons, T'au battlesuits...) keep their proportions to the human baseline.
 

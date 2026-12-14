@@ -39,6 +39,7 @@ import { xvDroneOk, xvDrone, xvJamOk, xvJammers } from './stealthsuits.js';
 import { vsPoints, vsSkytorchCheck, vsDoSkytorch } from './vespids.js';
 import { adHeroicDocOk, adHeroicDocs, adHeroicDoc } from './angels.js';
 import { vdChooseOk, vdChoose, vdGrantOk, vdGrantGambit, vdCandidates, vdLeadOk, vdLead, vdHasAccolade } from './voiddancers.js';
+import { isLD, ldLevel, ldMarks, ldRange, ldMatCheck, ldDoMat, ldMatMode, LD_MAT_IDS } from './legion.js';
 import { aqCanAbove, aqSetAbove, aqLandCheck, aqDoLand, aqDropLeft, aqRapidOk, aqRapid, aqAutoDrop, aqMoveDrop, aqOverseerOk, aqUseOverseer } from './aquilons.js';
 import { pathfindersRosterError } from './data/pathfinders.js';
 import { angelsRosterError } from './data/angels.js';
@@ -951,6 +952,8 @@ function opRoster(side) {
       !o.dead && o.counteracted && g.phase === 'firefight' ? `<span class="tag">${L('↺已反應', '↺ Countered')}</span>` : '',
       !o.dead && o.underground ? `<span class="tag">${L('🕳地下', '🕳 Underground')}</span>` : '',
       !o.dead && o.above ? `<span class="tag">${L('🪂天上', '🪂 Above')}</span>` : '',
+      !o.dead && o.ldReserve ? `<span class="tag">${L('👻預備區', '👻 Reserve')}</span>` : '',
+      !o.dead && isLD(o) && g.tp > 0 ? `<span class="tag">🔥${ldLevel(g, o)}</span>` : '',
       !o.dead && vdHasAccolade(g, o) ? `<span class="tag">${g.vd.pivotal[o.side] === o.uid ? L('🎭主角', '🎭 Pivotal') : L('🎭讚譽', '🎭 Accolade')}</span>` : '',
       !o.dead && o.vdHumbled != null ? `<span class="tag">${L('😖羞辱', '😖 Humbled')}</span>` : '',
       !o.dead && o.rvPoison?.some(Boolean) ? `<span class="tag">${L('☠毒素', '☠ Poison')}</span>` : '',
@@ -1230,7 +1233,7 @@ function boardUi() {
   }
   const op = activeOp(g);
   if (op && ui.mode?.kind === 'move' && ui.mode.anchor && BASE_MOVES.includes(ui.mode.action)) b.anchor = { x: op.x + ui.mode.anchor.x, y: op.y + ui.mode.anchor.y, off: ui.mode.anchor }; // (the point of the base the move starts from)
-  if (op && ui.mode?.kind === 'move' && !['mdPass', 'rtSlingshot', 'kmGrapple', 'rvBurrow', 'aqLand', 'vsSkytorch'].includes(ui.mode.action)) b.ring = { x: op.x, y: op.y, r: moveAllowance(g, op, ui.mode.action) + radius(op) };
+  if (op && ui.mode?.kind === 'move' && !['mdPass', 'rtSlingshot', 'kmGrapple', 'rvBurrow', 'aqLand', 'vsSkytorch', ...LD_MAT_IDS].includes(ui.mode.action)) b.ring = { x: op.x, y: op.y, r: moveAllowance(g, op, ui.mode.action) + radius(op) };
   // Exodite riders: where a Sprint can go (or the turn arc).
   if (op && ui.mode?.kind === 'sprint') {
     const tpLeft = 12 - (op.movedTP || 0);
@@ -1397,6 +1400,7 @@ function deployPanel() {
     ${mine ? `<p class="hint">${L(`雙方輪流，隊伍分三批部署（盡量平均，人數多的批次先）。選一名待部署的特工，再點己方部署區（有顏色的區域）放置；這一批放好的特工在按「完成」前都還能拖曳調整。`,
       'Players alternate setting up a third of their team (split as evenly as possible, bigger groups first). Pick an operative below, then tap inside your coloured zone; operatives placed in this step can still be dragged until you press Done.')}</p>
       ${left > 0 ? `<div class="oplist">${waiting.map((o) => `<button class="${ui.sel === o.uid ? 'on' : ''}" data-act="depsel" data-uid="${o.uid}">${nm(o)}</button>`).join('')}</div>` : ''}
+      ${g.teams[d.turn] === 'legion' ? `<p class="hint small">${L('及時降臨：只放士官和另外一名特工（先放士官或第二個放士官）；放好兩名後其餘自動進入預備區。', 'Arrive in Time of Need: set up only the Sergeant and one other operative (the Sergeant must be one of them); once two are placed the rest go into reserve automatically.')}</p>` : ''}
       ${aqCanAbove(g, d.turn) ? `<button data-act="depabove">🪂 ${L('整批放在天上（待命空降）', 'Set this whole third up above (grav-chute drop)')}</button>` : ''}
       ${ui.sel && getOp(g, ui.sel) && rvCanUnderground(g, getOp(g, ui.sel)) ? `<button data-act="depunder">🕳 ${L('改成在地下部署', 'Set up underground instead')}</button>` : ''}
       ${ui.sel && getOp(g, ui.sel) && wbCanHide(g, getOp(g, ui.sel)) ? `<button data-act="dephide">🫥 ${L('躲藏起來（熟悉的地盤，最多三分之一）', 'Set up in hiding (Familiar Territory, up to a third)')}</button>` : ''}
@@ -1988,6 +1992,7 @@ function firefightPanel() {
   }
 
   if (op.reserve && op.wbHidden) html += `<p class="hint"><b>${L('躲藏中：先選指令，再點棋盤現身（完全在己方降落區 6" 內、離敵人超過 6"，視為轉移）；不想現身就直接結束啟動。', 'In hiding: pick its order, then tap the board to emerge (wholly within 6" of your drop zone, more than 6" from enemies; a Reposition) — or just end the activation.')}</b></p>`;
+  else if (op.ldReserve) html += `<p class="hint"><b>${L(`在預備區：先選指令，再按「顯現」並點棋盤（顯現標記 1" 內且在降落區 ${ldRange(g)}" 內，或完全在降落區內）。`, `In reserve: pick its order, then press Materialise and tap the board (within 1" of a Manifestation marker and ${ldRange(g)}" of your drop zone, or wholly in your drop zone).`)}</b></p>`;
   else if (op.reserve) html += `<p class="hint"><b>${L('還在預備區：點棋盤，沿你的場邊選擇進場位置（視同轉向，花 1AP）。', 'In reserve: tap the board to choose where along your killzone edge it enters (counts as a Turn, 1AP).')}</b></p>`;
   if (ui.pending) html += pendingView();
   else if (ui.mode) html += modeView(op);
@@ -2060,16 +2065,17 @@ function modeView(op) {
     return `<div class="mode"><h3>${esc(tx(ACTIONS.edTurn.name))}</h3><p class="hint">${L('點棋盤指定要面向的方向（最多轉 45°）。', 'Tap the board towards where it should face (45° at most).')}</p><div class="row">${cancel}<button class="primary" data-act="confirmturn" ${m.dest ? '' : 'disabled'}>${L('確認轉向（1AP）', 'Turn (1AP)')}</button></div></div>`;
   }
   if (m.kind === 'move') {
-    const max = m.action === 'mdPass' ? 40 : m.action === 'rtSlingshot' ? 12 : m.action === 'kmGrapple' || m.action === 'rvBurrow' || m.action === 'aqLand' ? 40 : m.action === 'vsSkytorch' ? moveStat(g, op) + 2 : moveAllowance(g, op, m.action);
+    const max = m.action === 'mdPass' ? 40 : m.action === 'rtSlingshot' ? 12 : m.action === 'kmGrapple' || m.action === 'rvBurrow' || m.action === 'aqLand' || LD_MAT_IDS.includes(m.action) ? 40 : m.action === 'vsSkytorch' ? moveStat(g, op) + 2 : moveAllowance(g, op, m.action);
     let info = L(`點擊棋盤選擇目的地（最多 ${max}"），落點可自由選擇，總移動距離無條件進位計算。要轉彎：先點轉彎處，按「設為折點」，再點下一段。`, `Tap the board to choose a destination (max ${max}"); choose any legal endpoint; total movement cost rounds up. To turn: tap the corner, press "Set waypoint", then tap the next leg.`);
     if (m.action === 'charge') info += L('必須結束於敵人交戰範圍 1" 內。', ' Must end within 1" of an enemy.');
     if (m.action === 'fallBack') info += L('必須離開所有敵人的交戰範圍。', ' Must end outside all enemy engagement ranges.');
-    if (m.action !== 'charge' && m.action !== 'fallBack' && m.action !== 'rtSlingshot' && m.action !== 'kmGrapple' && m.action !== 'rvBurrow' && m.action !== 'aqLand' && m.action !== 'vsSkytorch') info += L('結束時不能在敵人 1" 交戰範圍內。', ' Cannot end within 1" of an enemy.');
+    if (m.action !== 'charge' && m.action !== 'fallBack' && m.action !== 'rtSlingshot' && m.action !== 'kmGrapple' && m.action !== 'rvBurrow' && m.action !== 'aqLand' && !LD_MAT_IDS.includes(m.action) && m.action !== 'vsSkytorch') info += L('結束時不能在敵人 1" 交戰範圍內。', ' Cannot end within 1" of an enemy.');
     if (BASE_MOVES.includes(m.action)) info += m.anchor ? L(' 出發點：底盤上的黃點，之後點的位置就是這一點要去的地方。', ' Start point: the yellow dot on the base; taps now place that point.') : L(' 可以先點自己底盤上的任一點當出發點（預設為中心）。', ' You can first tap any point of your base to move from it (the centre by default).');
     if (m.action === 'mdPass') info = L('點擊暗影落點：不限距離，不能成為敵人的有效目標。本回合不能射擊／近戰。', 'Tap a shadow destination at any distance, outside valid enemy targeting. No Shoot/Fight this TP.');
     if (m.action === 'rtSlingshot') info = L('點擊彈弓落點：看得到、6" 內的地形點，且落點完全在其 6" 內並看得到它。', 'Tap a slingshot destination: a terrain point visible within 6", the destination wholly within 6" of it and seeing it.');
     if (m.action === 'vsSkytorch') info = L('點擊落點（飛行，最多 Move +2"）：火焰會掃過出發點和落點之間的所有特工（敵我皆然，無掩護）。', 'Tap the landing spot (flying, up to Move +2"): the flames sweep over every operative between the start and the landing spot (friend or foe, no cover).');
     if (m.action === 'aqLand') info = L('點擊降落位置：空降標記 3"（士兵 4"）內，或完全在己方降落區內；不能在敵人控制範圍內（先驅除外）。花 1AP（視為重新定位）。', 'Tap where to land: within 3" (Troopers 4") of a Drop marker or wholly in your drop zone; not in enemy control range (Precursors can). Costs 1AP (a Reposition).');
+    if (LD_MAT_IDS.includes(m.action)) info = L(`點擊顯現位置：完全在顯現範圍（降落區 ${ldRange(g)}" 內）並在一個顯現標記 1" 內，或完全在己方降落區內；可以在敵人控制範圍內。降落區外或在敵人控制範圍內會變成交戰指令。${m.action === 'ldMatDash' ? '視為衝刺（之後仍可轉移）。' : m.action === 'ldMatPyro' ? '本次啟動煉獄之火 +1；視為轉移。' : '視為轉移，花 1AP。'}`, `Tap where it materialises: wholly within manifestation range (${ldRange(g)}" of the drop zone) and within 1" of a Manifestation marker, or wholly within your drop zone; enemy control range is allowed. Outside the drop zone or in enemy control range it gets an Engage order. ${m.action === 'ldMatDash' ? 'Counts as a Dash (it can still Reposition).' : m.action === 'ldMatPyro' ? '+1 PYROMORTIS this activation; counts as a Reposition.' : 'Counts as a Reposition, 1AP.'}`);
     if (m.action === 'rvBurrow') info = L('點擊你的隧道上的位置：從地下鑽出，可以在敵人控制範圍內；本次啟動 Move -2"。', 'Tap a spot on your TUNNEL: it emerges there, even within enemy control range; Move -2" for this activation.');
     if (m.action === 'kmGrapple') info = L('點擊鉤爪落點：落點要在一個看得到的地形點 1" 內，並看得到那一點；落點可以離得很遠。', 'Tap the grappling destination: within 1" of a terrain point visible to the Grot, and seeing that point; any distance.');
     const p = ui.path;
@@ -2078,7 +2084,7 @@ function modeView(op) {
     const wps = m.wps || [];
     const canPin = !!(p && m.dest && !p.unreachable && !p.breach && (p.exactLen ?? p.len) < max - 0.05);
     const anchorRow = m.anchor && !wps.length && !m.hatch && !m.breach ? `<div class="row"><button data-act="anchorreset">⊙ ${L('出發點改回中心', 'Start from the centre')}</button></div>` : '';
-    const wpRow = ['mdPass', 'rtSlingshot', 'kmGrapple', 'rvBurrow', 'aqLand', 'vsSkytorch'].includes(m.action) ? '' : `<div class="row"><button data-act="addwp" ${canPin ? '' : 'disabled'}>📍 ${L('設為折點', 'Set waypoint')}</button>${wps.length || m.hatch ? `<button data-act="popwp">↶ ${m.hatch ? L('取消途中開門', 'Undo the hatchway') : L(`移除折點（${wps.length}）`, `Remove waypoint (${wps.length})`)}</button>` : ''}</div>`;
+    const wpRow = ['mdPass', 'rtSlingshot', 'kmGrapple', 'rvBurrow', 'aqLand', 'vsSkytorch', ...LD_MAT_IDS].includes(m.action) ? '' : `<div class="row"><button data-act="addwp" ${canPin ? '' : 'disabled'}>📍 ${L('設為折點', 'Set waypoint')}</button>${wps.length || m.hatch ? `<button data-act="popwp">↶ ${m.hatch ? L('取消途中開門', 'Undo the hatchway') : L(`移除折點（${wps.length}）`, `Remove waypoint (${wps.length})`)}</button>` : ''}</div>`;
     // Operate Hatch during the move (Tomb World): from the last waypoint, or where the move starts.
     // Breach during the move (Breacha Boy, 1 less AP): from the last waypoint, or where the move starts.
     const breachRow = m.breach ? `<p class="ok">💥 ${L('途中破門（0AP），之後繼續移動', 'Breaches on the way (0AP), then carries on')}</p>`
@@ -2330,6 +2336,11 @@ const ABILITIES = {
   vdJester: () => ['殘酷羞辱', 'Humbling Cruelty', '尖嘯炮命中但沒殺死目標時，目標獲得羞辱標記：Move -2"、武器命中變差 1（不與重傷疊加），它下次啟動結束時移除。', 'When its shrieker cannon damages but doesn\'t incapacitate the target, the target gains a Humbling Cruelty token: -2" Move and its weapons\' Hit worsened by 1 (not cumulative with being injured), removed at the end of its next activation.'],
   vdSeer: () => ['心靈之鏡・夢境迷霧', 'Mirror of Minds · Fog of Dreams', '靈能，1AP，不在敵人控制範圍內。心靈之鏡：8" 內的有效目標，雙方各擲 5D6，每一對相同點數造成 D3 傷害（最多 8）。夢境迷霧：看得到的一名準備中敵人，擲 D6；本回合它要等對手再啟動那麼多名特工（或它是最後一名）才能啟動。', 'Psychic, 1AP, not in enemy control range. Mirror of Minds: a valid target within 8"; both roll 5D6, each matching pair deals D3 (max 8). Fog of Dreams: a visible ready enemy, roll a D6; this TP it can\'t activate until that many more enemies have activated (or it is the last).'],
   aqAquilon: () => ['空降部署', 'Drop Insertion', '被放在天上時，啟動時可以「降落」（1AP，視為重新定位：空降標記 3" 內或己方降落區內）或「消耗」留在天上。第 2 回合結束時還在天上就殘廢。降落後到下一次啟動結束前處於遮蔽狀態。', 'When set up above it can Land on activation (1AP, a Reposition: within 3" of a Drop marker or in your drop zone) or Expend and stay above. Still above at the end of TP2 it is incapacitated. A landed operative is obscured until the end of the next activation.'],
+  ldLegion: () => ['煉獄之火・及時降臨', 'Pyromortis · Arrive in Time of Need', '煉獄之火等級＝回合數（最高 4，最多比回合數高 1）。2 級：APL 變 3、任何指令都能反應；3 級：可以兩次射擊（其一用爆彈武器）或兩次近戰；4 級：武器兩種傷害 +1，啟動／反應結束時若讓敵人殘廢要做消散檢定（每殺一名擲 D3，有 1 就對 2" 內看得到的敵人各造成 D3 靈能傷害，然後自己殘廢）。在預備區時要等場上的友方都不能啟動才能啟動，並「顯現」。', 'PYROMORTIS level = the TP number (max 4, never more than 1 above the TP). Level 2: APL 3, counteract with any order; level 3: two Shoots (one with a bolt weapon) or two Fights; level 4: +1 to both Dmg, and a dematerialise test after an activation/counteraction in which it incapacitated enemies (a D3 per kill: on any 1, D3 PSYCHIC damage to each enemy visible within 2", then it is incapacitated). In reserve it activates only once no friendly in the killzone can, and materialises.'],
+  ldSergeant: () => ['掌握現實・鐵光環', 'Grasp of Reality · Iron Halo', '煉獄之火 +1；反應時可以先改變指令。整場一次：攻擊骰對它造成普通傷害時無視那次傷害。', '+1 PYROMORTIS; when it counteracts it can change its order first. Once per battle: ignore the Normal Dmg one attack die inflicts on it.'],
+  ldAncient: () => ['亡者之旗・掌旗手', 'Vexilla Mortis · Icon Bearer', '每回合一次：6" 內看得到的友方咒縛軍團啟動或顯現時，到回合結束煉獄之火 +1。爭奪標記時 APL 多算 1。', 'Once per TP: when a friendly LEGION OF THE DAMNED operative visible within 6" activates or materialises, +1 PYROMORTIS until the end of the TP. Counts 1 higher APL when controlling markers.'],
+  ldIncinerator: () => ['燃燒先鋒', 'Burning Vanguard', '顯現的那次啟動，自己武器的「重型」規則無效。', 'In the activation it materialises, its weapons ignore the Heavy weapon rule.'],
+  ldSpectral: () => ['烈焰復仇', 'Flaming Vengeance', '顯現時二選一：視為衝刺（不是轉移），或本次啟動煉獄之火 +1。', 'When it materialises, either it counts as a Dash instead of a Reposition, or it has +1 PYROMORTIS for that activation.'],
   aqTempestor: () => ['風暴老兵・指揮', 'Tempestus Veteran · Command', '整場一次：指揮官啟動中使用一個交戰計謀 0CP；整場一次：指揮官的指揮重擲 0CP。指揮（1AP，沒被交戰）：6" 內看得到的另一名友方風暴天鷹（伺服哨兵除外）下次啟動 APL +1。', 'Once per battle a firefight ploy during its activation costs 0CP, and once per battle its Command Re-roll is free. Command (1AP, not engaged): another friendly TEMPESTUS AQUILON (not the Servo-sentry) visible within 6" gets +1 APL.'],
   aqSentry: () => ['機械・砲塔', 'Machine · Turret', '只能衝刺、撤退、重新定位和射擊；不能反擊或協助近戰。每次啟動可以射擊兩次。', 'Only Dash, Fall Back, Reposition and Shoot; it can\'t retaliate or assist in a fight. It can Shoot twice per activation.'],
   aqGrenadier: () => ['擲彈兵', 'Grenadier', '自己的破片、穿甲、煙霧、震撼手雷（不算進裝備次數），破片與穿甲命中 +1。', 'Its own frag, krak, smoke and stun grenades (not from the team\'s uses); frag and krak Hit +1.'],
@@ -3101,7 +3112,7 @@ function onBoardClick(evt) {
   if (clicked && ui.mode?.kind !== 'target' && !detonating && trySelectOwn(clicked)) return;
   // Exodite riders in reserve: a tap on the board picks where along your killzone edge they come in.
   if (op && op.reserve && op.wbHidden && myTurn && (op.orderSet || op.orderPicked)) { const c = wbEmergeCheck(g, op, p); if (!c.ok) { ui.notice = tx(c.why); return render(); } }
-  if (op && op.reserve && myTurn && (op.orderSet || op.orderPicked) && op.ap > 0) { undoable(() => enterFromReserve(g, op, p)); return afterChange(); }
+  if (op && op.reserve && !op.ldReserve && myTurn && (op.orderSet || op.orderPicked) && op.ap > 0) { undoable(() => enterFromReserve(g, op, p)); return afterChange(); } // (Legion of the Damned reserves use the Materialise action)
   if (op && ui.mode && myTurn) {
     const m = ui.mode;
     if (m.kind === 'move') {
@@ -3220,6 +3231,12 @@ function previewMove(op, action, p) {
     const c = vsSkytorchCheck(g, op, p);
     ui.mode.dest = p;
     ui.path = { pts: [{ x: op.x, y: op.y }, p], len: 0, ok: c.ok, why: c.why ? tx(c.why) : null, r: radius(op) };
+    return render();
+  }
+  if (LD_MAT_IDS.includes(action)) {
+    const c = ldMatCheck(g, op, p);
+    ui.mode.dest = p;
+    ui.path = { pts: [{ x: p.x, y: p.y }, p], len: 0, ok: c.ok, why: c.why ? tx(c.why) : null, r: radius(op) };
     return render();
   }
   if (action === 'aqLand') {
@@ -3770,7 +3787,7 @@ function handle(act, d) {
     case 'ffarmall': if (!isAI(+d.side)) for (const p of autoPloys(team(g, +d.side))) if (ffArmed(g, +d.side, p.id) !== (d.on === '1')) ffToggleArm(g, +d.side, p.id); return render();
     case 'ffarm': if (!isAI(+d.side)) ffToggleArm(g, +d.side, d.id); return render(); // take back a declared (not yet rolled) attack
     case 'action': {
-      if (['reposition', 'dash', 'charge', 'fallBack', 'mdPass', 'rtSlingshot', 'kmGrapple'].includes(d.id) || (d.id === 'rvBurrow' && op.underground) || d.id === 'aqLand' || d.id === 'vsSkytorch') ui.mode = { kind: 'move', action: d.id };
+      if (['reposition', 'dash', 'charge', 'fallBack', 'mdPass', 'rtSlingshot', 'kmGrapple'].includes(d.id) || (d.id === 'rvBurrow' && op.underground) || d.id === 'aqLand' || LD_MAT_IDS.includes(d.id) || d.id === 'vsSkytorch') ui.mode = { kind: 'move', action: d.id };
       else if (d.id === 'edSprint') ui.mode = { kind: 'sprint' }; // Exodite riders
       else if (d.id === 'edTurn') ui.mode = { kind: 'turn' };
       else if (d.id === 'wsCallMove') ui.mode = { kind: 'wsStorm' }; // Call the Storm: tap where the Storm marker goes
@@ -3782,7 +3799,7 @@ function handle(act, d) {
       else if (d.id === 'optics') { undoable(() => doOptics(g, op)); return afterChange(); }
       else if (d.id === 'flail') { undoable(() => doFlail(g, op)); return afterChange(); }
       else if (d.id === 'dakkaDash') { undoable(() => doDakkaDash(g, op)); return afterChange(); }
-      else if (d.id.startsWith('dw') || d.id.startsWith('mdSoul') || d.id.startsWith('mw') || d.id === 'wkBreak' || d.id === 'ncPremonition' || d.id === 'ncPoison' || d.id.startsWith('sf') || d.id === 'pfAccel' || d.id === 'kmBreach' || d.id === 'rvBurrow' || d.id === 'rvDistend' || d.id === 'aqExpend' || d.id === 'vsGuidance' || d.id === 'xvPlaceBeacon' || d.id.startsWith('ws') || d.id === 'mvBarricade' || d.id === 'kfGather' || d.id === 'dkPlaceMine' || d.id === 'dkDetonate' || d.id.startsWith('wc') || d.id.startsWith('wb') || d.id.startsWith('fg') || d.id === 'vsHelmOrder' || d.id === 'exRvr' || d.id === 'exNuncio' || d.id === 'exHandler' || d.id === 'hcShroud' || d.id === 'hcDespair') { undoable(() => doSelfAction(g, op, d.id)); return afterChange(); }
+      else if (d.id.startsWith('dw') || d.id.startsWith('mdSoul') || d.id.startsWith('mw') || d.id === 'wkBreak' || d.id === 'ncPremonition' || d.id === 'ncPoison' || d.id.startsWith('sf') || d.id === 'pfAccel' || d.id === 'kmBreach' || d.id === 'rvBurrow' || d.id === 'rvDistend' || d.id === 'aqExpend' || d.id === 'ldExpend' || d.id === 'vsGuidance' || d.id === 'xvPlaceBeacon' || d.id.startsWith('ws') || d.id === 'mvBarricade' || d.id === 'kfGather' || d.id === 'dkPlaceMine' || d.id === 'dkDetonate' || d.id.startsWith('wc') || d.id.startsWith('wb') || d.id.startsWith('fg') || d.id === 'vsHelmOrder' || d.id === 'exRvr' || d.id === 'exNuncio' || d.id === 'exHandler' || d.id === 'hcShroud' || d.id === 'hcDespair') { undoable(() => doSelfAction(g, op, d.id)); return afterChange(); }
       else if (['guard', 'phGuard', 'pistolBarrage', 'blinkToggle', 'energise', 'longSight', 'stealthAttack', 'boost', 'auspexScan', 'guerrilla', 'shieldingUp', 'actuation', 'gongKnell', 'mantle', 'sweepingBlow', 'mdVision', 'reanimate', 'reanimateSure', 'ammoResupply', 'meltaMine', 'grislyMark', 'unleashDaemon', 'transferPower', 'datacoronal', 'explosives', 'conspire', 'intoShadow', 'nullifyingRitual', 'ruinousInvig', 'ruinousDeter', 'calibCharge', 'calibField'].includes(d.id)) { undoable(() => doSelfAction(g, op, d.id)); return afterChange(); }
       else if (d.id === 'pickUp') { undoable(() => doPickUp(g, op)); return afterChange(); }
       else if (missionActionsFor(g, op.side).includes(d.id)) { undoable(() => doMissionAction(g, op, d.id)); return afterChange(); }
@@ -3846,7 +3863,7 @@ function handle(act, d) {
       return render();
     }
     case 'confirmmove':
-      if (ui.path?.ok) { const { action } = ui.mode, path = ui.path; undoable(() => action === 'mdPass' ? doShadowPassage(g, op, path.pts.at(-1)) : action === 'rtSlingshot' ? doSlingshot(g, op, path.pts.at(-1)) : action === 'kmGrapple' ? kmDoGrapple(g, op, path.pts.at(-1)) : action === 'rvBurrow' ? rvDoEmerge(g, op, path.pts.at(-1)) : action === 'aqLand' ? aqDoLand(g, op, path.pts.at(-1)) : action === 'vsSkytorch' ? vsDoSkytorch(g, op, path.pts.at(-1)) : doMove(g, op, action, path)); }
+      if (ui.path?.ok) { const { action } = ui.mode, path = ui.path; undoable(() => LD_MAT_IDS.includes(action) ? ldDoMat(g, op, path.pts.at(-1), ldMatMode(action)) : action === 'mdPass' ? doShadowPassage(g, op, path.pts.at(-1)) : action === 'rtSlingshot' ? doSlingshot(g, op, path.pts.at(-1)) : action === 'kmGrapple' ? kmDoGrapple(g, op, path.pts.at(-1)) : action === 'rvBurrow' ? rvDoEmerge(g, op, path.pts.at(-1)) : action === 'aqLand' ? aqDoLand(g, op, path.pts.at(-1)) : action === 'vsSkytorch' ? vsDoSkytorch(g, op, path.pts.at(-1)) : doMove(g, op, action, path)); }
       ui.mode = null; ui.path = null;
       return afterChange();
     case 'endact':

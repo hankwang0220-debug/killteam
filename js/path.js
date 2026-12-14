@@ -81,7 +81,7 @@ export function moveCtx(g, op, kind = 'reposition') {
   // Climbing (house rules, 2D): crossing a piece of Heavy or Light terrain is a climb. It costs at least 2" (which covers a
   // 2" climb), plus the climb above 2" and the drop beyond 2". The spot where the base lands after a climb must be clear
   // and not within an enemy's control range. Flying and terrain-ignoring moves don't climb.
-  const noClimb = fly || !!op.acted?.mdNowhere;
+  const noClimb = fly || !!op.acted?.mdNowhere || !!op.acted?.ldPhase; // (Spectral Forms: Legion of the Damned)
   // Break Stuff (Wrecka Krew): within 1" of a Breach marker, parts of its terrain no more than 1" thick are Accessible (no climb).
   const breaches = (g.markers || []).filter((m) => m.kind === 'breach');
   const breached = cover.map((t) => (Math.min(t.w, t.h) <= 1 + EPS ? breaches.filter((m) => m.rect && m.rect.x === t.x && m.rect.y === t.y && m.rect.w === t.w && m.rect.h === t.h) : []));
@@ -178,7 +178,7 @@ export function moveCtx(g, op, kind = 'reposition') {
     return cost;
   }
   function extra(pts) {
-    const wire = !wires.length || fly || op.acted?.mdNowhere ? 0 : 2 * wires.filter((w) => pts.some((p, i) => i > 0 && segRect(pts[i - 1], p, w))).length; // (2" for each crossing)
+    const wire = !wires.length || fly || op.acted?.mdNowhere || op.acted?.ldPhase ? 0 : 2 * wires.filter((w) => pts.some((p, i) => i > 0 && segRect(pts[i - 1], p, w))).length; // (2" for each crossing)
     return wire + (entersMatrix(pts) ? 1 : 0) + climbs(pts) + crossingCost(pts) + gravCost(pts);
   }
   // pass: a spot a moving base can go through (over terrain by climbing, through friendly operatives), as opposed to free (where it can stop).

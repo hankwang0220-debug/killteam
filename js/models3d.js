@@ -107,6 +107,7 @@ const LOOKS = {
   murderwing: { body: 'marine', chaos: true, main: '#2a3a5e', trim: '#c49a4a', cloth: '#5a1a1a', eye: '#ff4a3a', jump: true }, // official: midnight-blue armour with brass
   plagueMarines: { body: 'marine', chaos: true, plague: true, main: '#7d8a46', trim: '#9c7a3e', cloth: '#d0c9a8', eye: '#c8ff3a' },
   warpcoven: { body: 'marine', chaos: true, rubric: true, main: '#2a7a9a', trim: '#d8b04a', cloth: '#d4c9a0', eye: '#4af0ff' }, // official: teal-blue armour heavy with gold
+  legion: { body: 'marine', main: '#1c1c1f', trim: '#d8cba4', cloth: '#3a1e14', eye: '#ff8a2a' }, // official: black armour, bone skulls, flame motifs
   phobos: { body: 'marine', phobos: true, main: '#2c55a8', trim: '#c9c9c0', cloth: '#3a4a3a', eye: '#e03a2a' }, // official: Ultramarine blue Phobos armour
   scoutSquad: { body: 'marine', scout: true, main: '#2e3238', trim: '#8a8f94', cloth: '#4a4f40', skin: '#d6a785' }, // official: dark grey scout armour
   wolfScouts: { body: 'marine', scout: true, wolf: true, main: '#6d8aa3', trim: '#c8b07a', cloth: '#8a8c88', skin: '#e0b494' },

@@ -13,11 +13,13 @@ import { createCultSculpts } from './models3d-cult-sculpts.js';
 // Optional sculpt pass. Original meshes, faction colours, silhouettes and physical bases stay available.
 // Profiles follow the operative's body, including allies, pets and machines within mixed rosters.
 import { createKommandoRefinements } from './models3d-kommandos.js';
+import { createLegionSculpts } from './models3d-legion.js';
 import { createTeamSculpts } from './models3d-team-sculpts.js';
 import { createVoidTeamSculpts } from './models3d-void-sculpts.js';
 export function createRefinements(h) {
   const { THREE,V,mat,box,tbox,cyl,sph,cone,limb,add,tz,DARK,METAL }=h;
   const kommandos=createKommandoRefinements(h);
+  const legion=createLegionSculpts(h);
   const teams=createTeamSculpts(h);
   const voids=createVoidTeamSculpts(h);
   const cults=createCultSculpts(h);
@@ -55,6 +57,7 @@ export function createRefinements(h) {
     if(L.scout||L.phobos){B.tw*=.95;B.armR*=.96;}
     if(L.servitor){B.td*=1.12;B.armR*=1.12;}
     kommandos.proportions(B,L);
+    legion.proportions(B,L);
     teams.proportions(B,L);
     voids.proportions(B,L);
     cults.proportions(B,L);
@@ -68,6 +71,7 @@ export function createRefinements(h) {
     const {L,B,k,upper,head,fig,hipY,torsoY,shY,M}=c;
     if(!L.refined)return;
     kommandos.body(c);
+    legion.body(c);
     teams.body(c);
     voids.body(c);
     cults.body(c);
@@ -211,11 +215,11 @@ export function createRefinements(h) {
     };o.material=Array.isArray(o.material)?o.material.map(refine):refine(o.material);});
   }
   return {proportions,body,finish,
-    revision:L=>kommandos.active(L)?'kommandos-2':teams.revision(L)||voids.revision(L)||cults.revision(L)||specialists.revision(L)||relics.revision(L)||frontier.revision(L)||shrines.revision(L)||raiders.revision(L)||veterans.revision(L)||pilgrims.revision(L)||aerials.revision(L)||finals.revision(L),
+    revision:L=>kommandos.active(L)?'kommandos-2':legion.active(L)?'legion-2':teams.revision(L)||voids.revision(L)||cults.revision(L)||specialists.revision(L)||relics.revision(L)||frontier.revision(L)||shrines.revision(L)||raiders.revision(L)||veterans.revision(L)||pilgrims.revision(L)||aerials.revision(L)||finals.revision(L),
     mount:drakes.mount,
     figure:(...args)=>xv26.figure(...args)||drakes.figure(...args)||voids.figure(...args),
-    head:(...args)=>kommandos.head(...args)||teams.head(...args)||voids.head(...args)||cults.head(...args)||specialists.head(...args)||relics.head(...args)||frontier.head(...args)||shrines.head(...args)||raiders.head(...args)||veterans.head(...args)||pilgrims.head(...args)||aerials.head(...args)||finals.head(...args),
+    head:(...args)=>kommandos.head(...args)||legion.head(...args)||teams.head(...args)||voids.head(...args)||cults.head(...args)||specialists.head(...args)||relics.head(...args)||frontier.head(...args)||shrines.head(...args)||raiders.head(...args)||veterans.head(...args)||pilgrims.head(...args)||aerials.head(...args)||finals.head(...args),
     hand:(...args)=>kommandos.hand(...args)||raiders.hand(...args),
-    weapon:(...args)=>{kommandos.weapon(...args);teams.weapon(...args);voids.weapon(...args);cults.weapon(...args);specialists.weapon(...args);relics.weapon(...args);frontier.weapon(...args);shrines.weapon(...args);raiders.weapon(...args);veterans.weapon(...args);pilgrims.weapon(...args);aerials.weapon(...args);finals.weapon(...args);},
+    weapon:(...args)=>{kommandos.weapon(...args);legion.weapon(...args);teams.weapon(...args);voids.weapon(...args);cults.weapon(...args);specialists.weapon(...args);relics.weapon(...args);frontier.weapon(...args);shrines.weapon(...args);raiders.weapon(...args);veterans.weapon(...args);pilgrims.weapon(...args);aerials.weapon(...args);finals.weapon(...args);},
   };
 }

@@ -19,6 +19,7 @@ const SCULPT_NOTES={
   wolfScouts:['狼偵查小隊精修：鬍鬚與辮髮、毛皮、符文裝具及芬里斯狼面容。','Wolf Scouts: beards and braids, pelts, runic equipment and Fenrisian Wolf faces.'],
   inquisitorialAgents:['異端審判庭精修：分型特務面容、技術目鏡、寂靜修女頭盔與書卷骷髏；徵召盟軍沿用所屬陣營造型。','Inquisition: distinct agent faces, augmetic optics, Silence helmets and Tome-skulls; requisitioned allies retain their own faction sculpts.'],
   spectres:['魅影小隊精修：兜帽護目鏡、偽裝條、胸甲、專家裝具與通訊信標。','Spectres: hooded goggles, camouflage strips, breastplates, specialist gear and relay beacons.'],
+  legion:['咒縛軍團精修：骷髏面盔、骨色肋甲浮雕、腿甲與肩甲火焰紋、背包幽光；旗手持死亡之旗，士官盔頂燃焰。','Legion of the Damned: skull-faced helms, bone ribcage reliefs, flames on greaves and pauldrons, ghostly backpack glow; the Ancient bears the Vexilla Mortis and the Sergeant a burning crest.'],
   aquilons:['風暴天鷹精修：密閉頭盔、分層胸甲、空降背包散熱器與哨戒機具。','Aquilons: sealed helmets, layered breastplates, grav-chute vents and servo-sentries.'],
   voidDancers:['虛空舞者精修：分型劇場面具、鏡面罩、菱格服飾與專家裝具。','Void-dancers: distinct theatrical masks, mirror faceplates, diamond suits and specialist gear.'],
   vespids:['胡蜂尖翼精修：複眼、口器、觸角、分節甲殼、翅脈與監督無人機細節。','Vespids: compound eyes, mandibles, antennae, segmented chitin, wing veins and Oversight Drone details.'],

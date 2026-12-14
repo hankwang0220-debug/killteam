@@ -21,6 +21,7 @@ import { dkAiStrategy, dkMine } from './deathkorps.js';
 import { rvAiStrategy, rvAiUnderground, rvAiBurrow } from './raveners.js';
 import { spAiStrategy } from './spectres.js';
 import { aqAiStrategy, aqAiAbove } from './aquilons.js';
+import { ldAiMat } from './legion.js';
 import { vdAiStrategy } from './voiddancers.js';
 import { vsAiSkytorch, vsChargeAmong, vsDoSkytorch } from './vespids.js';
 import { xvAiStrategy, isXV } from './stealthsuits.js';
@@ -634,7 +635,7 @@ export function aiStep(g) {
     if (!pick) { passCounter(g); return null; }
     tried.add(pick.o.uid);
     activate(g, pick.o);
-    if (pick.o.netCounter) pick.o.order = 'engage'; // Network Counteract: it selects its order first
+    if (pick.o.netCounter || (pick.o.team === 'legion' && !pick.o.orderSet)) pick.o.order = 'engage'; // (Grasp of Reality: the Legion Sergeant can change its order) // Network Counteract: it selects its order first
     return null;
   }
   if (!op) {
@@ -684,6 +685,7 @@ export function aiStep(g) {
   if (op.underground) { rvAiUnderground(g, op); return null; } // Raveners underground: emerge on the tunnel, or wait
   if (rvAiBurrow(g, op)) return null; // a hurt Ravener on the tunnel burrows away
   // Exodite riders in reserve come in along the killzone edge nearest to where they want to go.
+  if (op.ldReserve) { if (!(op.ap > 0 && ldAiMat(g, op, pickGoal(g, op)))) endActivation(g); return null; } // Legion of the Damned in reserve: materialise
   if (op.wbHidden) { if (!(op.ap > 0 && wbAiEmerge(g, op))) endActivation(g); return null; } // Familiar Territory (Wyrmblade): emerge, else stay hidden
   if (op.reserve) {
     const goal = pickGoal(g, op) || foes(g, op)[0] || { x: 15, y: 11 };
