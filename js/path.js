@@ -1,4 +1,5 @@
 import { boardOf, ER, radius, tpl, hasPloy, inMatrix, living, territoryOf, visibility } from './game.js';
+import { nzKlobbered } from './nobz.js';
 import { dist, distPointRect, distPointSegment, distSegmentRect, pathLength, segRect, truncatePath } from './geometry.js';
 import { accessPointsOf, accessCrossingCost, accessEdgeCost, wallAllowsControl } from './tombworld-access.js';
 
@@ -38,11 +39,12 @@ export const climbHeight = (t) => t.height ?? (t.kind === 'light' ? 2 : t.equip 
  */
 export function moveCtx(g, op, kind = 'reposition') {
   const r = radius(op);
-  const others = g.ops.filter((o) => !o.dead && o.uid !== op.uid).map((o) => ({ uid: o.uid, x: o.x, y: o.y, r: radius(o), enemy: o.side !== op.side, vermin: !!tpl(o).vermin }));
+  const others = g.ops.filter((o) => !o.dead && o.uid !== op.uid).map((o) => ({ uid: o.uid, x: o.x, y: o.y, r: radius(o), enemy: o.side !== op.side, vermin: !!tpl(o).vermin || (o.side !== op.side && nzKlobbered(g, o, op.side)) })); // (klobbered: Nobz Mob)
   // Barge (Gellerpox Nightmare Hulk): moves through enemy operatives and within their control range. Mutoid Vermin (Gellerpox): anyone
   // can move through them, and enemies can move within their control range (a Charge still has to end in control range of its target).
   const barge = !!op.acted?.gpBarge && (kind === 'reposition' || kind === 'charge');
-  const blocker = (o) => o.enemy && !o.vermin && !barge;
+  const sneaky = op.team === 'nobzMob' && !!tpl(op).nzKnifeGrot; // Sneaky (Nobz Mob Knife Grot): through enemies and within their control range
+  const blocker = (o) => o.enemy && !o.vermin && !barge && !sneaky;
   // A base can't end on Heavy or Light terrain, but a move can climb over it (see climbWalk).
   const cover = g.terrain.filter((t) => t.kind === 'heavy' || t.kind === 'light');
   const hardWalls = cover.filter(t => t.twWall);

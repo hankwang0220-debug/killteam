@@ -98,6 +98,8 @@ import { absoluteAuthority, denounceOn, denounced, hexorcised, inquisitionPloy, 
 import { isWB, registerWyrmbladeChoices, wbHiddenEnd, wbOverthrowShot, wbQuicksilver, wbSelf, wbShadowFree, wbSoulOn, wbSpotlight, wbWeapons } from './rules/wyrmblade.js';
 import { fgBloodsense, fgFlurryHits, fgSelf, registerFellgorChoices } from './rules/fellgor.js';
 import { LEGION_EQUIPMENT } from './data/legion.js';
+import { NOBZ_EQUIPMENT } from './data/nobz.js';
+import { nzSetup, nzActionStart, nzCollect, nzShotNormals, nzDamage, nzAtkHit, nzFightStart, nzArdGit, nzStrike, nzStruck, nzFightEnd, nzAfterAttack, nzHitCap, nzPoles, nzMove, nzSaveBonus, nzRules, nzShootWhy, nzRuntCheck, nzGrenades, nzShootStart, nzDefender, nzMenaceShot, nzNoRerollRules, nzMenaceRoll, nzLucky, nzNeverBeaten, nzBurnTargets, nzShootEnd, nzDeath, registerNobzActions, nzActions, nzSelf, nzKlobbered, nzGrab, nzActivate, nzEnd, nzCharged, nzStrategy, nzChoices, nzPloyRefused, nzPloyBought } from './nobz.js';
 import { ldSetup, ldAplStat, ldAnyCounter, ldCanPlace, ldAfterPlace, ldPlaceAuto, ldResetDeploy, ldStrategy, ldChoices, ldReady, ldPloyBought, ldReadyFilter, ldActivate, ldActions, ldSelf, registerLegionActions, ldWeapons, ldRules, ldShot, ldRoll, ldIronHalo, ldKill, ldChargeEnd, ldEnd, ldPhaseMove, ldMoved } from './legion.js';
 export { cursed, gpHumOn, GP_VERMIN_DEFAULT } from './rules/gellerpox.js';
 export { PH_COMBAT_BLADE, phTacInitOk, phTacInit, phCommsOk, phCommsChoose, voxbroken, scrambleTargets, omniScramble } from './rules/phobos.js';
@@ -205,6 +207,7 @@ export function moveStat(g, op) {
   m += op.acted?.moveBonus || 0; // Wild Rage (firefight ploy)
   if (deprecated(g, op, 'bulwark')) m -= 1; // Bulwark Imperative
   if (isDrone(op) && living(g, op.side).some((o) => tpl(o).droneController)) m += 2;
+  m += nzMove(g, op); // 'Eavy Armour (Nobz Mob)
   m += wkMove(g, op); // Shokkwave (Pulsa marker), Extra Armour (Wrecka Krew)
   if (op.scRaw) m += 1; // Raw Physiology (Scout Squad): +1" Move
   if (exPattern(op, 'swift')) m += 2; // Attack Pattern: Swift (Cyber-mastiff)
@@ -221,7 +224,7 @@ export function moveStat(g, op) {
 export function aplNow(g, op) {
   const t = tpl(op), base = ldAplStat(g, op) ?? t.apl; // (Pyromortis 2+: Legion of the Damned APL 3)
   if (t.nemesis) return op.cardApl ?? base;
-  if (hasEquip(g, op.side, 'feVisor') || hasTactic(g, op, 'resolute') || t.chemEnhanced || t.toxicBlessings || t.engenderedFocus || op.shakeTP === g.tp || nbRebreathe(g, op)) return base;
+  if (hasEquip(g, op.side, 'feVisor') || hasTactic(g, op, 'resolute') || t.chemEnhanced || t.toxicBlessings || t.engenderedFocus || op.shakeTP === g.tp || nbRebreathe(g, op) || nzPoles(g, op)) return base; // (Bosspoles: Nobz Mob)
   let value = matrixApl(g, op, base + (op.aplNext || 0)) - dkGasApl(g, op);
   if (cursed(g, op, 'voxStatic') || ncJammed(g, op)) value = Math.min(base, value);
   value = sfNullApl(g, op, value);
@@ -235,7 +238,7 @@ const matrixApl = (g, op, v0) => { const v = v0 + (op.ardour ? 1 : 0) + (op.mani
 
 /** Change APL until the end of the operative's next activation (not the one it's in right now). */
 export function changeApl(g, op, n) {
-  if (hasEquip(g,op.side,'feVisor')) return;
+  if (hasEquip(g,op.side,'feVisor') || nzPoles(g, op)) return;
   op.aplNext = (op.aplNext || 0) + n;
   if (g.active === op.uid && !op.counter) op.aplKeep = true;
 }
@@ -376,6 +379,7 @@ export function newGame({ teams, ai, tactics = [], mission: missionId = 'standar
   rvSetup(g, roster); // Raveners: roster limits, the Tunnel
   spSetup(g, roster); // Spectre Squad: roster limits, Fieldcraft points
   aqSetup(g, roster); // Tempestus Aquilons: roster limits, Drop markers
+  nzSetup(g, roster); // Nobz Mob: roster limits, Riled tokens
   ldSetup(g, roster); // Legion of the Damned: roster limits, Manifestation markers
   vdSetup(g, roster); // Void-dancer Troupe: roster limits, Saedath
   vsSetup(g, roster, vsCommune); // Vespid Stingwings: roster limits, Commune
@@ -957,6 +961,7 @@ export function startStrategy(g) {
   feStrategy(g);
   lgFavoured(g); // Favoured of the Dark Gods (Legionary Icon Bearer): taint a controlled objective, +1CP
   log(g, { zh: '進入策略階段', en: 'Strategy phase begins' }, 'tp');
+  nzStrategy(g); // Nobz Mob: Kustom (TP1), Stop Mukkin' About!
   ldStrategy(g); // Arrive in Time of Need (Legion of the Damned): two Manifestation markers in TP1-3
   // A Name Whispered in Blood (Blooded Sharpshooter): a strategic gambit in the first turning point — pick an enemy.
   if (g.tp === 1) for (const s of [0, 1]) if (living(g, s).some((o) => tpl(o).nameWhispered)) needChoice(g, s, 'blName');
@@ -1053,7 +1058,8 @@ export function buyPloy(g, side, ploy) {
   if ((ploy.id === 'mdCreeping' || ploy.notTP1) && g.tp === 1) return false;
   const cost = ployCost(g, side, ploy);
   if (side !== ployChooser(g) || g.cp[side] < cost || ployTaken(g, side, ploy) || pendingChoice(g, side)) return false;
-  if (g.ployBlocked?.[side]?.[ploy.id] === g.tp) return false; // (Absolute Authority: not again this TP)
+  if (g.ployBlocked?.[side]?.[ploy.id] === g.tp) return false;
+  if (nzPloyRefused(g, side, ploy)) return false; // Get Stuck In (Nobz Mob): nobody to do it // (Absolute Authority: not again this TP)
   if (absoluteAuthority(g, side, ploy, cost)) { advanceStrategy(g, side); return true; } // (Inquisition: cancelled, nothing spent)
   if (dwCommandFree(g, side, 'strategy')) dwConsumeCommand(g, side, 'strategy');
   g.cp[side] -= cost;
@@ -1073,6 +1079,7 @@ export function buyPloy(g, side, ploy) {
   spPloyBought(g, side, ploy); // Spectre Squad: Disappear
   xvPloyBought(g, side, ploy); // XV26 Stealth Battlesuits: Prepare Ambush
   aqPloyBought(g, side, ploy); // Tempestus Aquilons: Sudden Offensive, Eye Above, Drop and Secure
+  nzPloyBought(g, side, ploy); // Nobz Mob: Get Stuck In
   ldPloyBought(g, side, ploy); // Legion of the Damned: Burning Malice, Undying Revenants
   adPloyBought(g, side, ploy); // Angels of Death: Adaptive Tactics
   if (ploy.oncePerBattle) ((g.battlePloys ||= [[], []])[side]).push(ploy.id);
@@ -1277,6 +1284,7 @@ export function activate(g, op) {
   rvActivate(g, op); // Raveners: Poison tokens, Metamorphic Flesh
   spActivate(g, op); // Spectre Squad: Ambushing Volley, Weapons Team
   aqActivate(g, op); // Tempestus Aquilons: Sudden Offensive count
+  nzActivate(g, op); // Nobz Mob: klobbered, Skav Squig
   ldActivate(g, op); // Legion of the Damned: Vexilla Mortis, Pyromortis, Grasp of Reality
   vdActivate(g, op); // Void-dancer Troupe: Humbling Cruelty, Elusive Target, Understudy's Mask
   vsActivate(g, op); // Vespid Stingwings: Neutron Fragment, Neutron Fallout
@@ -1330,6 +1338,7 @@ export function endActivation(g) {
   if (op) { op.pointBlank = false; op.medicDashTo = null; op.wbChargeAt = null; for (const o of g.ops) if (o.pbNoRetal === op.uid) o.pbNoRetal = null; } // (point-blank shot: no retaliating until the interrupted activation ends)
   g.ccManip = null; g.nodalOpen = null; g.phCommsOpen = null; if (op) { op.mvb = false; rvEnd(op); spEnd(op); aqEnd(g, op); vdEnd(op); xvEnd(g, op); wsEnd(g, op); }
   mdEnd(g, op, autoFF);
+  nzEnd(g, op); // Nobz Mob: klobbered ends
   ldEnd(g, op); // Legion of the Damned: dematerialise test, Eternal Martyrs
   ncPoisonCheck(g); // Poison Objective (Nemesis Claw): enemies now contesting a poisoned objective marker
   const wasCounter = g.counter, wasNpo = !!g.npoSlot;
@@ -1660,6 +1669,7 @@ function attackAllowed(op, kind) {
   if (kind === 'shoot' && op.acted.iaBar?.left > 0) return true; // Pistol Barrage (Inquisition Pistolier)
   if (kind === 'shoot' && tpl(op).mercilessHunter && !op.acted.archonMark && count(op, kind) === 1) return true;
   if (kind === 'shoot' && tpl(op).twoShoots && count(op, kind) === 1) return true; // Expert Gunslinger
+  if (kind === 'shoot' && op.acted?.nzRunt && count(op, kind) === 1) return true; // Ammo Runt (Nobz Mob): a Grot within 3"
   if (kind === 'shoot' && count(op, kind) === 1 && rapidOK(op) && op.acted.shotRapid) return true; // Rapid Fire (Kasrkin)
   if (op.acted.scTrain && count(op, kind) === 1 && count(op, kind === 'shoot' ? 'fight' : 'shoot') === 0) return true; // Astartes Training (Scout Squad): two Shoots or two Fights
   if (kind === 'fight' && count(op, kind) < (op.acted.fightsAllowed || 1)) return true; // Enraged Ambull: two Fights
@@ -2581,6 +2591,7 @@ export function doFlail(g, op) {
 
 export function doTargetAction(g, op, id, target) {
   if (id === 'warpFold' && !op.warpFirst) { op.warpFirst = target.uid; return false; }
+  if (id === 'nzKlobber') nzActionStart(g); // (Riled tokens: a new action)
   spend(g, op, id);
   const before = painSnapshot(g);
   feActionStart(g,op);
@@ -2613,6 +2624,7 @@ export function shootWeapon(g, op, w) {
   const no = (zh, en) => ({ ok: false, ap: 1, why: { zh, en } });
   if(w.rules.feEquip && op.feUsingWeapon!==w.id && !feAvailable(g,op.side,w.rules.feEquip,feWeaponLimit(w.rules.feEquip),feWeaponBattle(w.rules.feEquip))) return no('裝備次數已用完','Equipment uses exhausted');
   if (w.type !== 'ranged') return no('不是遠程武器', 'Not a ranged weapon');
+  { nzRuntCheck(g, op); const nz = nzShootWhy(g, op, w, count(op, 'shoot')); if (nz) return no(nz.zh, nz.en); } // Nobz Mob: Kaboom!, Ammo Runt
   if (w.rules.wreathed) return no('用「烈焰纏身」行動施放', 'Use the Wreathe in Fire action');
   if (w.rules.dkDetonate) return no('用「引爆」行動', 'Use the Detonate action');
   if (op.acted?.rtSlingshot) return no('用過彈弓的啟動不能射擊', 'No Shoot in an activation with a Slingshot'); // (Ratling Raider)
@@ -2675,7 +2687,8 @@ export function shootWeapon(g, op, w) {
 export function availableActions(g, op) {
   const engaged = isEngaged(g, op);
   // For Reposition, Dash and Charge: Mutoid Vermin (Gellerpox) in control range don't count, and Barge ignores enemies altogether.
-  const moveEng = engaged && !op.acted?.gpBarge && engagedEnemies(g, op).some((e) => !tpl(e).vermin);
+  const moveEng = engaged && !op.acted?.gpBarge && engagedEnemies(g, op).some((e) => !tpl(e).vermin && !nzKlobbered(g, e, op.side)); // (klobbered: Nobz Mob)
+  nzRuntCheck(g, op); // Ammo Runt (Nobz Mob)
   const did = (...ks) => ks.some((k) => count(op, k));
   const hasRanged = weaponsFor(g, op).some((w) => w.type === 'ranged');
   const conceal = op.order === 'conceal';
@@ -2699,7 +2712,7 @@ export function availableActions(g, op) {
   const heavyBlocks = (k) => (op.warpMoveLockTP === g.tp && k !== 'dash') || rapidLock || (!!count(op, 'heavy') && op.acted.heavy !== k);
   const free = op.acted.free || {};
   // Mobile: may Charge while within control range of an enemy.
-  const chargeEngaged = moveEng && !hasTactic(g, op, 'mobile') && !op.acted.rvSlither; // (Slithering Evasion: Charge from engagement)
+  const chargeEngaged = moveEng && !hasTactic(g, op, 'mobile') && !op.acted.rvSlither && !tpl(op).nzKnifeGrot; // (Sneaky: Knife Grot) // (Slithering Evasion: Charge from engagement)
   add('reposition', !moveEng && !heavyBlocks('reposition') && (!did('reposition', 'fallBack', 'charge') || !!op.acted.vdRestOn), moveEng ? ENG : heavyBlocks('reposition') ? HEAVY : count(op, 'reposition') ? DONE : COMBO);
   const bladeDash = tpl(op).blademaster && count(op, 'charge') && (op.acted.chargeRemaining || 0) > 0;
   const caprice = free.dash === 'capricious' || free.dash === 'fade' || free.dash === 'murder'; // Capricious Plan / Strike and Fade: a free Dash whatever it did before
@@ -2744,6 +2757,7 @@ export function availableActions(g, op) {
   kfActions(g, op, add); // Farstalker Kinband: Gather
   dkActions(g, op, add); // Death Korps: the Sapper's mine
   aqActions(g, op, add); // Tempestus Aquilons: Land, Expend
+  nzActions(g, op, add, attackAllowed); // Nobz Mob: Hack, Klobber
   ldActions(g, op, add); // Legion of the Damned: Materialise
   vdActions(g, op, add); // Void-dancer Troupe: Mirror of Minds, Fog of Dreams
   vsActions(g, op, add); // Vespid Stingwings: Aerial Guidance, Skytorch Assault
@@ -2978,6 +2992,7 @@ export function availableActions(g, op) {
   if (op.acted.twBreachCheap) for (const a of list) if (['shoot', 'charge'].includes(a.id)) { a.ok = false; a.why = { zh: '本次啟動以 1AP 破拆過，不能射擊或衝鋒', en: 'It breached for 1AP this activation: no Shoot or Charge' }; } // (Breach, Tomb World)
   if (op.counter && op.acted.wcEchoes) for (const a of list) if (a.ok && count(op, a.id)) { a.ok = false; a.why = { zh: '亞空間回聲：兩個動作要不同', en: 'Echoes from the Warp: the two actions must be different' }; }
   const nulled = nullRodded(g, op) || witchHunted(g, op) ? list.filter((a) => !PSYCHIC_ACTIONS.includes(a.id)) : list; // Null Rod (Condemnor) / Weapons of the Witch Hunters
+  if (tpl(op).nzKlawBoss) return nulled.filter((a) => ['charge', 'dash', 'fallBack', 'fight', 'reposition'].includes(a.id) || /^tw(Open|Close|Breach)_/.test(a.id)); // Klaw Hands (Nobz Mob Klaw Boss)
   return allowed ? nulled.filter((a) => allowed.includes(a.id)) : nulled;
 }
 
@@ -3018,6 +3033,7 @@ export function doSelfAction(g, op, id) {
   if (xvSelf(g, op, id)) return; // XV26 Stealth Battlesuits: Place Homing Beacon
   if (vsSelf(g, op, id)) return; // Vespid Stingwings: Aerial Guidance
   if (aqSelf(g, op, id)) return; // Tempestus Aquilons: Expend
+  if (nzSelf(g, op, id, spend)) return; // Nobz Mob: Hack
   if (ldSelf(g, op, id)) return; // Legion of the Damned: stay in reserve
   if (spSelf(g, op, id)) return; // Spectre Squad: Advanced Camouflage
   if (rvSelf(g, op, id)) return; // Raveners: Burrow (underground), Distend Dorsal Sac
@@ -3193,6 +3209,7 @@ export function doMove(g, op, kind, path) {
     log(g, { zh: `${opName(enl, 'zh')} 無處可逃（擲 ${roll}，計 ${total}）：${total >= 4 ? `${opName(op, 'zh')} 撤退失敗` : '沒擋住'}`, en: `${opName(enl, 'en')} No Escape (rolled ${roll}, counts ${total}): ${total >= 4 ? `${opName(op, 'en')} can't fall back` : 'no hold'}` }, `side${enl.side}`);
     if (total >= 4) { spend(g, op, kind); op.acted.fallBackDenied = true; return false; }
   }
+  if (kind === 'fallBack' && nzGrab(g, op)) { spend(g, op, kind); op.acted.fallBackDenied = true; return false; } // Grab 'Em (Klaw Boss): the AP isn't refunded
   const aura = kind === 'fallBack' && engagedEnemies(g, op).find((e) => tpl(e).daemonicAura);
   if (aura) {
     const roll = d6();
@@ -3239,7 +3256,7 @@ export function doMove(g, op, kind, path) {
     const e = engagedEnemies(g, op).sort((a, b) => a.wounds - b.wounds)[0];
     if (e) { const d = tpl(op).torment ? d3() : 1; log(g, { zh: `${opName(op, 'zh')} 角：${opName(e, 'zh')} 受到 ${d} 傷害`, en: `${opName(op, 'en')} Horned: ${opName(e, 'en')} takes ${d} damage` }, `side${op.side}`); applyDamage(g, op, e, d); }
   }
-  if (kind === 'charge' && isBlade(op) && !op.acted.free?.charge) op.acted.woeLeft = Math.max(0, moveAllowance(g, op, 'charge') - path.len); // (The Woe)
+  if (kind === 'charge' && (isBlade(op) || nzCharged(op)) && !op.acted.free?.charge) op.acted.woeLeft = Math.max(0, moveAllowance(g, op, 'charge') - path.len); // (The Woe)
   op.movedTP = (op.movedTP || 0) + path.len; // NPO movement limit per turning point
   for (const m of carriables(g)) if (m.carriedBy === op.uid) { m.x = op.x; m.y = op.y; } // carried markers
   checkMines(g, op); // Mines (universal equipment)
@@ -3346,7 +3363,7 @@ const shotVisibility = (g, op, target, weapon, extra = {}) => visibility(g, op, 
 function validTarget(g, op, target, weapon = { rules: {}, type: 'ranged', group: '' }) { // (no weapon given: a plain ranged weapon)
   const v = shotVisibility(g, op, target, weapon);
   if (nvBlinded(g, op, target)) return null; // Blinding Aura (Novitiates)
-  if ((target.mdGlyph || target.scCovert || rtShifty(g, target) || tpl(target).sneaky) && target.order === 'conceal' && visibility(g, op, target).cover && edgeDist(op, target) > 2) return null; // (Covert Position: Scout Squad)
+  if ((target.mdGlyph || target.scCovert || rtShifty(g, target) || tpl(target).sneaky || (target.team === 'nobzMob' && tpl(target).nzGrot)) && target.order === 'conceal' && visibility(g, op, target).cover && edgeDist(op, target) > 2) return null; // (Covert Position: Scout Squad)
   if (!v.visible || spCamoHidden(g, op, target) || vdElusiveHidden(g, op, target) || vsHidden(g, op, target) || !vsTargetOk(g, op, target)) return null; // (Ghost Rig / Evasive Drone; Communion: the closest enemy) // (Elusive Target: Void-dancer Troupe) // (Advanced Camouflage: Spectre Squad)
   if (weapon.rules?.psychic && isCI(target) && target.side !== op.side) return null; // (Psychic ranged weapons can't damage Insidiants)
   if (target.reserve) return null; // (an Exodite rider still in reserve isn't in the killzone)
@@ -3432,6 +3449,7 @@ export function effectiveRules(g, op, weapon, target) {
   xvRules(g, op, weapon, target, r); // XV26 Stealth Battlesuits: Kauyon, Markerlight, Focused Markerlight, Prepare Ambush, Patient Hunters
   vsRules(g, op, weapon, target, r); // Vespid Stingwings: Neutron Charge, Airborne Predators, Warrior Instincts, Aerial Guidance
   aqRules(g, op, weapon, target, r); // Tempestus Aquilons: Sudden Offensive, Maintain Momentum, Drop and Secure
+  nzRules(g, op, weapon, target, r); // Nobz Mob: Kustom
   ldRules(g, op, weapon, target, r); // Legion of the Damned: Damnation Bolts, Supernatural Might, Gheist Shells, The Emperor's Wrath
   spRules(g, op, weapon, target, r); // Spectre Squad: Ambushing Volley, Hidden Engagement, Weapon Assist, Suppressive Fire
   rvRules(g, op, weapon, target, r); // Raveners: Instinctive Behaviour, Death From Below, Distend Dorsal Sac
@@ -3978,7 +3996,7 @@ export const EQUIPMENT = {
 };
 export const EQUIP_IDS = Object.keys(EQUIPMENT);
 Object.assign(EQUIPMENT, ADDITIONAL_EQUIPMENT_ITEMS);
-Object.assign(EQUIPMENT, WOLF_EQUIPMENT, STEALTH_EQUIPMENT, VESPIDS_EQUIPMENT, VOIDDANCERS_EQUIPMENT, AQUILONS_EQUIPMENT, LEGION_EQUIPMENT, SPECTRES_EQUIPMENT, RAVENERS_EQUIPMENT, CANOPTEK_EQUIPMENT, ARCHON_EQUIPMENT, CORSAIR_EQUIPMENT, DEATHWATCH_EQUIPMENT, MANDRAKES_EQUIPMENT, MURDERWING_EQUIPMENT, WRECKA_EQUIPMENT, NIGHTLORDS_EQUIPMENT, SCOUTS_EQUIPMENT, RATLINGS_EQUIPMENT, SANCTIFIERS_EQUIPMENT, PATHFINDERS_EQUIPMENT, ANGELS_EQUIPMENT, PLAGUE_EQUIPMENT, KOMMANDOS_EQUIPMENT, KINBAND_EQUIPMENT, DEATHKORPS_EQUIPMENT, GELLERPOX_EQUIPMENT, HEARTHKYN_EQUIPMENT, NAVY_EQUIPMENT, PHOBOS_EQUIPMENT, WARPCOVEN_EQUIPMENT, WYRMBLADE_EQUIPMENT);
+Object.assign(EQUIPMENT, WOLF_EQUIPMENT, STEALTH_EQUIPMENT, VESPIDS_EQUIPMENT, VOIDDANCERS_EQUIPMENT, AQUILONS_EQUIPMENT, LEGION_EQUIPMENT, NOBZ_EQUIPMENT, SPECTRES_EQUIPMENT, RAVENERS_EQUIPMENT, CANOPTEK_EQUIPMENT, ARCHON_EQUIPMENT, CORSAIR_EQUIPMENT, DEATHWATCH_EQUIPMENT, MANDRAKES_EQUIPMENT, MURDERWING_EQUIPMENT, WRECKA_EQUIPMENT, NIGHTLORDS_EQUIPMENT, SCOUTS_EQUIPMENT, RATLINGS_EQUIPMENT, SANCTIFIERS_EQUIPMENT, PATHFINDERS_EQUIPMENT, ANGELS_EQUIPMENT, PLAGUE_EQUIPMENT, KOMMANDOS_EQUIPMENT, KINBAND_EQUIPMENT, DEATHKORPS_EQUIPMENT, GELLERPOX_EQUIPMENT, HEARTHKYN_EQUIPMENT, NAVY_EQUIPMENT, PHOBOS_EQUIPMENT, WARPCOVEN_EQUIPMENT, WYRMBLADE_EQUIPMENT);
 export const EQUIPMENT_LIMIT = KILLZONE_RULES.core.equipmentOptions;
 // Official equipment text updates (js/data/errata.js), now that the table is complete.
 export const EQUIPMENT_ERRATA_PROBLEMS = applyErrata(TEAM_MAP, EQUIPMENT, ERRATA.filter((e) => 'equipment' in e));
@@ -3989,7 +4007,7 @@ const FACTION_EQUIPMENT = {
   handOfArchon: ARCHON_EQUIPMENT, corsairVoidscarred: CORSAIR_EQUIPMENT,
   deathwatch: DEATHWATCH_EQUIPMENT, mandrakes: MANDRAKES_EQUIPMENT,
   murderwing: MURDERWING_EQUIPMENT, wreckaKrew: WRECKA_EQUIPMENT,
-  wolfScouts: WOLF_EQUIPMENT, stealthSuits: STEALTH_EQUIPMENT, vespids: VESPIDS_EQUIPMENT, voidDancers: VOIDDANCERS_EQUIPMENT, aquilons: AQUILONS_EQUIPMENT, legion: LEGION_EQUIPMENT, spectres: SPECTRES_EQUIPMENT, raveners: RAVENERS_EQUIPMENT, canoptekCircle: CANOPTEK_EQUIPMENT, nemesisClaw: NIGHTLORDS_EQUIPMENT, scoutSquad: SCOUTS_EQUIPMENT, ratlings: RATLINGS_EQUIPMENT, sanctifiers: SANCTIFIERS_EQUIPMENT, tauPathfinders: PATHFINDERS_EQUIPMENT, angels: ANGELS_EQUIPMENT, plagueMarines: PLAGUE_EQUIPMENT, kommandos: KOMMANDOS_EQUIPMENT, farstalkers: KINBAND_EQUIPMENT, deathKorps: DEATHKORPS_EQUIPMENT, gellerpox: GELLERPOX_EQUIPMENT, hearthkyn: HEARTHKYN_EQUIPMENT, navyBreachers: NAVY_EQUIPMENT, phobos: PHOBOS_EQUIPMENT, warpcoven: WARPCOVEN_EQUIPMENT, wyrmblade: WYRMBLADE_EQUIPMENT,
+  wolfScouts: WOLF_EQUIPMENT, stealthSuits: STEALTH_EQUIPMENT, vespids: VESPIDS_EQUIPMENT, voidDancers: VOIDDANCERS_EQUIPMENT, aquilons: AQUILONS_EQUIPMENT, legion: LEGION_EQUIPMENT, nobzMob: NOBZ_EQUIPMENT, spectres: SPECTRES_EQUIPMENT, raveners: RAVENERS_EQUIPMENT, canoptekCircle: CANOPTEK_EQUIPMENT, nemesisClaw: NIGHTLORDS_EQUIPMENT, scoutSquad: SCOUTS_EQUIPMENT, ratlings: RATLINGS_EQUIPMENT, sanctifiers: SANCTIFIERS_EQUIPMENT, tauPathfinders: PATHFINDERS_EQUIPMENT, angels: ANGELS_EQUIPMENT, plagueMarines: PLAGUE_EQUIPMENT, kommandos: KOMMANDOS_EQUIPMENT, farstalkers: KINBAND_EQUIPMENT, deathKorps: DEATHKORPS_EQUIPMENT, gellerpox: GELLERPOX_EQUIPMENT, hearthkyn: HEARTHKYN_EQUIPMENT, navyBreachers: NAVY_EQUIPMENT, phobos: PHOBOS_EQUIPMENT, warpcoven: WARPCOVEN_EQUIPMENT, wyrmblade: WYRMBLADE_EQUIPMENT,
 };
 export const equipmentOptionsFor = (teamId) => [...EQUIP_IDS, ...Object.keys(FACTION_EQUIPMENT[teamId] || {})];
 export function cleanEquipment(teamId, ids = [], limit = equipmentLimitFor(teamId)) {
@@ -4010,6 +4028,7 @@ registerRavenerActions();
 registerSpectreActions();
 registerAquilonActions();
 registerLegionActions();
+registerNobzActions();
 registerVoidDancerActions();
 registerVespidActions();
 registerStealthActions();
@@ -4034,6 +4053,7 @@ export function weaponsFor(g, op) {
   if (tpl(op).aspect === 'hb' && op.side < 2 && g.phase === 'firefight' && g.active === op.uid && ffReady(g, op.side, 'hbShriek') && !techWhy(g, op, 'hbShriek')) ws = [...ws, BK_SHRIEK];
   // Grenadier (Brood Brother Sapper): its own frag and krak grenades, Hit improved by 1, not from the team's uses.
   if (tpl(op).grenadier) ws = [...ws, GRENADIER_FRAG, GRENADIER_KRAK];
+  ws = [...ws, ...nzGrenades(op, FRAG, KRAK)]; // Explody Sticks (Nobz Mob Bomb Grot)
   if (hkEquip(g, op, 'hkKnives') && !ws.some((w) => /plasma knife/i.test(w.name.en))) ws = [...ws, HK_PLASMA_KNIFE]; // Plasma Knives (Hearthkyn)
   if (phEquip(g, op, 'phBlades')) ws = [...ws, PH_COMBAT_BLADE]; // Combat Blades (Phobos)
   ws = [...ws, ...assetsFor(g, op)]; // Privateer Support Assets (Elucidian Starstriders)
@@ -4050,7 +4070,7 @@ export function weaponsFor(g, op) {
   ws = wcWeapons(g, op, ws); // Warpcoven: Warp Swell, Psychic Cabal
   ws = wbWeapons(g, op, ws); // Wyrmblade: Blasting Charges, Cult Knives
   ws = feWeapons(g, op, ws);
-  if (!hasEquip(g, op.side, 'explosive') || tpl(op).actionsOnly) return ws;
+  if (!hasEquip(g, op.side, 'explosive') || tpl(op).actionsOnly || tpl(op).nzKlawBoss) return ws; // (Klaw Hands: only its own weapons)
   return [...ws, ...(eqLeft(g, op.side, 'frag') ? [FRAG] : []), ...(eqLeft(g, op.side, 'krak') ? [KRAK] : [])];
 }
 /** A point in a side's territory: d inches from its own killzone edge, at fraction c across the board. */
@@ -4614,6 +4634,11 @@ const FF = {
   justScratch: { kind: 'auto' },
   // ---- Wrecka Krew ----
   wkJustScratch: { kind: 'auto' },
+  // ---- Nobz Mob ----
+  nzScrap: { kind: 'auto' },
+  nzLucky: { kind: 'auto' },
+  nzDuffUp: { kind: 'auto' },
+  nzEreWeGo: { kind: 'auto' },
   wkDemolition: { kind: 'auto' },
   // ---- Ratlings ----
   rtLarcenous: { kind: 'button', cond: (g, op) => (isSmall(op) ? null : { zh: '只有萊特林（不含歐格林、重盾歐格林）', en: 'Ratlings only (not Ogryns or Bullgryns)' }), apply(g, op) { op.rtLarcenous = true; } },
@@ -5054,6 +5079,7 @@ function medicDashAfter(g, actor) {
 }
 
 export function applyDamage(g, src, target, dmg) {
+  dmg = nzDamage(g, src, target, dmg); // Might Makes Right (Nobz Mob): Riled tokens
   if(dmg>0 && src && src!==target && src.side!==target.side) src.feDamagedEnemy=true;
   const before = target.wounds;
   const killed = inflict(g, src, target, dmg);
@@ -5262,6 +5288,7 @@ function killOff(g, src, target) {
     dkDeath(g, src, target); // In Death, Atonement (Death Korps)
     rvDeath(g, src, target); // Death Frenzy (Raveners)
     vdDeath(g, src, target); // Void-dancer Troupe: the performance, Death Mask
+    nzDeath(g, target); // Kaboom! / Boom! (Nobz Mob Skorcha Boss / Bomb Grot)
     wkBoom(g, target); // Boom! (Wrecka Bomb Squig): it may explode before it's removed
     if (g.pechra?.[target.side]?.by === target.uid) g.pechra[target.side] = null;
     if (g.pan?.[target.side]?.by === target.uid) g.pan[target.side] = null; // Pan Spectral Scan marker
@@ -5454,7 +5481,7 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
     if (rules.mlHit && hit > 3) hit = Math.max(3, hit - 1);
     if (rules.slugs) hit -= 1; // Slugs (Navy Breachers equipment)
   }
-  hit = clampHit(hit);
+  hit = nzHitCap(g, op, clampHit(hit)); // (Bosspoles: Nobz Mob)
   const atk = Math.max(1, weapon.atk + (rules.atkPlus || 0) - (rules.atkMinus || 0) - (cursed(g, op, 'barrelwarp') ? 1 : 0)); // (atkMinus: Sanctification) // Barrelwarp (Gellerpox)
   const useObscured = !!vis.obscured, useCover = !!vis.cover && !rules.ignoreCover;
   const blacksun = isXV(op) && op.side < 2 && g.equip?.[op.side]?.includes('xvBlacksun');
@@ -5462,7 +5489,11 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
   yield* chooseAccurate(g, interactive, op, weapon, rules, atk, hit);
   if (playerPicks(g, op.side)) { rules.balancedManual = true; rules.ceaselessManual = true; rules.relentlessManual = true; } // (a player uses Balanced, Ceaseless and Relentless itself)
   const protectionPost = useObscured ? (pool) => obscure(pool, blacksun) : xvHolowave(g, op, target) ? holowave : null;
-  const a = rollPool(atk, hit, rules.lethal || 6, rules, chainPost(chainPost(kinPost(g, op), scryPost(g, op, 'guide')), protectionPost));
+  nzDefender(g, target); // Might Makes Right (Nobz Mob): collecting dice
+  const menace = nzMenaceShot(g, op, weapon); // Green Menace (Killa Boss): decided after the first roll
+  const a = rollPool(atk, hit, rules.lethal || 6, menace ? nzNoRerollRules(rules) : rules, chainPost(chainPost(kinPost(g, op), scryPost(g, op, 'guide')), protectionPost));
+  if (menace && nzMenaceRoll(g, op, a, rules, tally)) noReroll = true;
+  nzLucky(g, op, a, tally); // Lucky Grot (Nobz Mob)
   if (rules.slugs) nbSlugsUsed(g, op); // (Slugs: counted once the attack dice are rolled)
   archonPrey(g, op, target, a);
   ncPrey(g, op, target, a); // Death to the False Emperor (Nemesis Claw)
@@ -5555,7 +5586,7 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
     // Take Cover: if cover saves can be retained, the Save stat improves by 1.
     // Gong Knell (Deathknell): +1 Save when shot until its next activation.
     // Aggressor Imperative (Hunter Clade): the Save is worsened by 1.
-    const save = Math.min(6, Math.max(2, (g.feWarded?.[target.side]?.tp===g.tp && g.feWarded[target.side].uid===target.uid ? 2 : tpl(target).save) - (isMandrake(target) && withinShadow(g, target) ? 1 : 0) - (base && hasPloy(g, target.side, 'takeCover') ? 1 : 0) - (target.gongOn ? 1 : 0) - (exPattern(target, 'defensive') ? 1 : 0) - (hasGift(g, target, 'chitinous') ? 1 : 0) - wkSaveBonus(g, target) - sfConversion(g, op, target) - (coverN + coverC > 0 ? protectiveBonus(g, target) : 0)) + (deprecated(g, target, 'aggressor') ? 1 : 0)); // (Extra Armour: Wrecka Krew)
+    const save = Math.min(6, Math.max(2, (g.feWarded?.[target.side]?.tp===g.tp && g.feWarded[target.side].uid===target.uid ? 2 : tpl(target).save) - (isMandrake(target) && withinShadow(g, target) ? 1 : 0) - (base && hasPloy(g, target.side, 'takeCover') ? 1 : 0) - (target.gongOn ? 1 : 0) - (exPattern(target, 'defensive') ? 1 : 0) - (hasGift(g, target, 'chitinous') ? 1 : 0) - wkSaveBonus(g, target) - nzSaveBonus(g, target) - sfConversion(g, op, target) - (coverN + coverC > 0 ? protectiveBonus(g, target) : 0)) + (deprecated(g, target, 'aggressor') ? 1 : 0)); // (Extra Armour: Wrecka Krew)
     return { pierce, defDice, base, coverN, coverC, skulk, save };
   };
   // Devastating x: each retained critical success inflicts x damage straight away, before any defence dice.
@@ -5565,7 +5596,7 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
   if (rules.devastating && a.crits > 0) {
     devDmg = resolveDice(target, Array(a.crits).fill(rules.devastating), g).dmg;
     log(g, { zh: `毀滅：${a.crits} 個暴擊立刻造成 ${devDmg} 傷害`, en: `Devastating: ${a.crits} crit(s) inflict ${devDmg} damage at once` }, `side${op.side}`);
-    applyDamage(g, op, target, devDmg);
+    nzAtkHit(g, () => applyDamage(g, op, target, devDmg));
     if (rules.devSplash) {
       for (const o of g.ops.filter((x) => !x.dead && x !== target && !tpl(x).blastPadding && !hasEquip(g,x.side,'feUndersuit') && !corsairEquip(g, x, 'diuturnalMantles') && x.x > -50 && edgeDist(x, target) <= rules.devSplash && visibility(g, target, x).visible)) {
         const sp = resolveDice(o, Array(a.crits).fill(rules.devastating), g).dmg;
@@ -5643,6 +5674,7 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
   if (playerPicks(g, target.side)) { defRules.digInManual = true; defRules.rerollManual = true; defRules.relentlessManual = true; } // (and Dig In!-type, Void Armour and re-roll-any defence re-rolls)
   const d = rollPool(defDice - coverN - coverC, rules.soulstrike ? aplNow(g, target) : save, hasTactic(g, target, 'hardy') || rtArmour(g, target) ? 5 : 6, defRules, chainPost(post, scryPost(g, target, 'protect'))); // (Scry: Protection)
   feDefence(g,target,d);
+  nzNeverBeaten(g, op, target, a, d, tally); // Orks Is Never Beaten (Nobz Mob)
   // Unstinting, Immovable (Dire Avenger Aspect Technique): two or more fails — discard one, retain another as a normal save.
   if (tpl(target).aspect === 'da' && d.dice.filter((x) => x.res === 'miss').length >= 2 && autoFF(g, target.side, 'avUnstinting', target)) {
     const m = d.dice.find((x) => x.res === 'miss'); m.res = 'norm'; m.indo = true; d.norms++; // (the other fail is the one discarded)
@@ -5694,10 +5726,11 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
   if (normals.length && normals[0] > 2 && TEAM_MAP[target.team]?.actsOfFaith && hasPloy(g, target.side, 'defendersFaith') && contesting2(g, target)) normals[0] = Math.max(2, Math.ceil(normals[0] / 2));
   // Unleash Daemon (4+ deals 1 less), else Disgusting Vigour (Nurgle) — never more than 1 off a die.
   for (let i = 0; i < normals.length; i++) { const a2 = daemonShell(target, normals[i]); normals[i] = a2 < normals[i] ? a2 : nurgleVigour(g, target, normals[i]); }
+  nzShotNormals(g, target, normals, block.remC * dc); // Might Makes Right (Nobz Mob): a Riled token ignores D6 of the Normal Dmg
   if (weapon.rules.drag) dragTarget(g, op, target, block.remC + block.remN); // Drag (Impaler): pulled in before the damage
   const res = resolveDice(target, [...Array(block.remC).fill(daemonShell(target, dc)), ...normals, critShot].filter((x) => x > 0), g);
   const dmg = res.dmg + devDmg; // (reported with the Devastating damage dealt earlier)
-  let killed = target.dead || applyDamage(g, op, target, res.dmg);
+  let killed = target.dead || nzAtkHit(g, () => applyDamage(g, op, target, res.dmg));
   edReflection(g, op, target, block.critUsed); // Focused Reflection (Exodite Clanblade): 1 damage back per critical save that blocked
   sfShootBlaze(g, op, weapon, target, devDmg > 0 || (block.remC > 0 && res.dmg > 0)); // Blaze (Sanctifiers)
   rvPoisonHit(g, op, weapon, target, devDmg > 0 || (block.remC > 0 && res.dmg > 0)); rvShot(op, weapon); // Poison (Raveners)
@@ -5732,6 +5765,8 @@ function* shootSequence(g, op, weapon, target, vis, noReroll = false, poisonedAt
 /** Other targets hit by Torrent / Blast after the primary target. */
 function secondaryTargets(g, op, weapon, primary) {
   const { torrent, blast, salvo } = weapon.rules;
+  if (weapon.rules.nzBurn) return nzBurnTargets(g, op, primary); // Burn (Skorcha Boss): the burn zone
+  if (weapon.rules.nzSpray) return foes(g, op).filter((t) => t !== primary && shootCheck(g, op, t, weapon, true).ok); // Spray (Dakka Boss): every other valid target
   if (salvo) {
     // Salvo: a second valid target (the most wounded one).
     const second = foes(g, op).filter((t) => t !== primary && shootCheck(g, op, t, weapon, true).ok)
@@ -5827,6 +5862,7 @@ export function* shootFlow(g, op, weapon, target, interactive = false) {
   adShootStart(g, op, target, shotVisibility(g, op, target, weapon).obscured); // Auspex (Angels of Death)
   mwActionStart(g);
   wkActionStart(g, op, 'shoot'); // Wrecka Krew: Tanked Up, Wrecka Boss
+  weapon = nzShootStart(g, op, weapon, target); // Nobz Mob: Riled tokens, Mek Speshul
   scNoteAttack(g, op); // Scout Squad: who attacked first this turning point (Emboldened Aspirant)
   weapon = scOculars(g, op, weapon); // Targeting Oculars equipment (Scout Squad)
   if (weapon.rules.wkExplosive) { op.wkExploded = true; (op.used ||= {})[weapon.id] = 1; } // (used now, so Boom! can't follow its own blast)
@@ -5982,6 +6018,8 @@ export function* shootFlow(g, op, weapon, target, interactive = false) {
   rtAfterEnemyAction(g, op, false); // Ratlings: Evade after an enemy action
   exPunish(g, op, target); // Exact Punishment (Exaction Squad): the target shoots back
   medicDashAfter(g, op); // (Medic!: the free Dash after the action)
+  nzShootEnd(g, op, weapon, target, main, extra); // Nobz Mob: Mek Speshul, Oi! Dat's Mine!, Let Me Try Dat One!
+  nzAfterAttack(g, op); // Up For a Scrap (Nobz Mob)
   return { kind: 'shoot', attacker: op.uid, weapon, ap, ...main, extra, hot, suppressed: noReroll };
 }
 
@@ -6025,6 +6063,7 @@ export function* fightFlow(g, op, weapon, target, interactive = false) {
     log(g,{zh:`${opName(op,'zh')} 經 ${hatch.component} 門口發動門間近戰（計入近戰動作）`,en:`${opName(op,'en')} starts a Hatchway Fight through ${hatch.component} (counts as a Fight)`},`side${op.side}`);
   }
   wkActionStart(g, op, 'fight'); // Wrecka Krew: Tanked Up, Wrecka Boss
+  nzActionStart(g); // (Riled tokens: a new action)
   feActionStart(g,op);feCommitWeapon(g,op,weapon);
   scNoteAttack(g, op); // Scout Squad: Emboldened Aspirant
   mwActionStart(g);
@@ -6091,9 +6130,9 @@ export function* fightFlow(g, op, weapon, target, interactive = false) {
     : living(g, me.side).filter((f) => f !== me && f.x > -50 && !tpl(f).machine && !tpl(f).aqSentry && inEngagement(f, foe, g) && !foes(g, f).some((e) => e !== foe && e.x > -50 && inEngagement(f, e, g))).length);
   const aAssist = assist(op, target), dAssist = assist(target, op);
   // Quicksilver Speed (Legionaries): against a Legionary that moved this TP, melee Hit is worsened by 1 (not with injured).
-  const aHit = weapon.rules.fixedHit ? weapon.hit : clampHit(weapon.hit + (hitWorse(g, op, weapon) || quick(g, target) ? 1 : 0) + pfGravHit(g, op, weapon) + (shokked(g, op) ? 1 : 0) - aAssist); // (Shokkwave)
+  const aHit = weapon.rules.fixedHit ? weapon.hit : nzHitCap(g, op, clampHit(weapon.hit + (hitWorse(g, op, weapon) || quick(g, target) ? 1 : 0) + pfGravHit(g, op, weapon) + (shokked(g, op) ? 1 : 0) - aAssist)); // (Shokkwave) (Bosspoles: Nobz Mob)
   // Banshee Mask (Howling Banshees): fighting, the enemy's melee Hit is worsened by 1 (not cumulative with injured).
-  const dHit = dWeapon.rules.fixedHit ? dWeapon.hit : clampHit(dWeapon.hit + (hitWorse(g, target, dWeapon) || quick(g, op) || tpl(op).bansheeMask ? 1 : 0) + pfGravHit(g, target, dWeapon) + (shokked(g, target) ? 1 : 0) - dAssist); // (Shokkwave)
+  const dHit = dWeapon.rules.fixedHit ? dWeapon.hit : nzHitCap(g, target, clampHit(dWeapon.hit + (hitWorse(g, target, dWeapon) || quick(g, op) || tpl(op).bansheeMask ? 1 : 0) + pfGravHit(g, target, dWeapon) + (shokked(g, target) ? 1 : 0) - dAssist)); // (Shokkwave) (Bosspoles: Nobz Mob)
   // Cut-throats: +1 Atk to a maximum of 5.
   const atk = (w, r) => Math.max(1, (r.atkPlus ? Math.max(w.atk, Math.min(r.atkMax || 5, w.atk + r.atkPlus)) : w.atk) - (r.atkMinus || 0)); // (For Cadia!: max 4; atkMinus: Sanctification)
   // Whip Control (Herd-goad): -1 Atk on the melee weapons of a whipped enemy (to a minimum of 1).
@@ -6156,6 +6195,7 @@ export function* fightFlow(g, op, weapon, target, interactive = false) {
   if (tpl(target).faolchuBond && target.ready && target.faolchuTP !== g.tp) { target.faolchuTP = g.tp; g.fight.turn = 'D'; }
   if (op.acted.darknessTarget === target.uid) op.acted.darknessUsed = true;
   g.fight.A.assist = aAssist; g.fight.D.assist = dAssist;
+  nzFightStart(g, g.fight, op, target, aRoll, dRoll); // Nobz Mob: Riled tokens, Green Menace, Duff Up, Lucky Grot
   if (free === 'stealth' || tpl(op).dwHeadtaker && op.acted.dwUnseen?.includes(target.uid)) g.fight.A.extraStrike = true;
   // Stealth Assault (Phobos firefight ploy): Concealed when activated, now Engage, it has only Charged before this first Fight.
   else if (op.team === 'phobos' && g.active === op.uid && !op.counter && op.prevOrder === 'conceal' && op.order === 'engage' && count(op, 'charge') === 1 && count(op, 'fight') === 1
@@ -6414,6 +6454,7 @@ export function fightApply(g, optId) {
     let amount = asNormal && ((tpl(foeOp).brawler && dmg0 >= 4) || ((tpl(foeOp).tough || bulwark(g, foeOp)) && dmg0 >= 3)) ? dmg0 - 1 : dmg0;
     amount = dwReduceDamage(g, foeOp, amount, asNormal, true);
     amount = wkReckless(foeOp, amount, asNormal); // Reckless Temperament (Demolisha)
+    amount = nzArdGit(foeOp, amount); // 'Ard Git (Klobber Boss)
     if (tpl(foeOp).ncTyrant && amount >= 3) amount--; // Tyrant of the Skinning Pits (Skinthief): fighting or retaliating, 3+ deals 1 less
     if (asNormal && amount >= 3 && isMurderwing(foeOp) && k === 'D' && hasPloy(g, foeOp.side, 'mwFear')) amount--;
     // Holy Resilience (Celestian Insidiants ploy): an inspiring friendly takes 1 less from Normal and Critical Dmg of 4+.
@@ -6457,7 +6498,9 @@ export function fightApply(g, optId) {
     if (opt.die === 'c' && fightWeapon(g, k).rules.flay && !me.flayUsed) { me.flayUsed = true; const pick = living(g, meOp.side).filter((x) => edgeDist(x, meOp) <= 6).sort((a, b) => (a.pain || 0) - (b.pain || 0))[0]; if (pick) gainPain(g, pick); }
     const mdContext = g.mdMeleeKill;
     g.mdMeleeKill = { uid: meOp.uid, id: fightWeapon(g, k).id };
-    let killed = applyDamage(g, meOp, foeOp, res.dmg);
+    nzStrike(g, me, meOp, foeOp, res, asNormal, shrug); // Might Makes Right (Nobz Mob): +D3 / ignore D6
+    let killed = nzAtkHit(g, () => applyDamage(g, meOp, foeOp, res.dmg));
+    nzStruck(g, f, me, meOp, foeOp, fightWeapon(g, k), res.dmg, killed); // Nobz Mob: Grab 'Em, Devious Fighter
     if (killed) lgUnending(g, foeOp, foe, meOp, fightWeapon(g, other(k))); // Unending Bloodshed (Legionaries)
     g.mdMeleeKill = mdContext;
     if (res.dmg > 0) me.mdDamageDice = (me.mdDamageDice || 0) + 1;
@@ -6667,6 +6710,7 @@ export function endFight(g) {
   if (fa && g.fight) demolitionJob(g, fa, getOp(g, g.fight.D.uid)); // Demolition Job (Wrecka Krew)
   if (fa) aqDynamic(g, fa); // Dynamic (Aquilon Precursor): a free Dash after a Fight
   if (fa && g.fight) wsFightEnd(g, fa, getOp(g, g.fight.D.uid)); // Savage Fighters (Wolf Scouts)
+  if (fa && g.fight) nzFightEnd(g, g.fight, fa, getOp(g, g.fight.D.uid)); // Nobz Mob: Squeeze, Devious Fighter, Up For a Scrap, 'Ere We Go!
   const fd = fa && g.fight && getOp(g, g.fight.D.uid);
   g.fight = null;
   if (fd) exPunish(g, fa, fd); // Exact Punishment (Exaction Squad): the friendly fought shoots or fights back
@@ -6936,6 +6980,6 @@ function feFreePloy(g,s,id) {
   return id==='rewardEarned' && hasEquip(g,s,'feBloodSigil') || ['animalisticFury','wildRage'].includes(id) && hasEquip(g,s,'feBrass') && !(g.feUsed?.[s]?.[`feBrass_${id}`]?.total) || id==='controlEdict' && feAvailable(g,s,'feMindLink',1,true);
 }
 
-registerEquipmentChoices(); registerCoreChoices(); registerWarpcovenChoices(); registerWyrmbladeChoices(); registerFellgorChoices(); registerExactionChoices(); registerHierotekChoices(); registerHunterCladeChoices(); registerKasrkinChoices(); registerLegionaryChoices(); registerNovitiateChoices(); registerChaosCultChoices(); aqChoices(); ldChoices(); pmChoices(); adChoices(); rvChoices(); xvChoices(); dkChoices(); kmChoices(); pfChoices(); dkMoveChoices(); sfChoices(); scChoices(); spChoices(); ncChoices(); // (after CHOICES is defined)
+registerEquipmentChoices(); registerCoreChoices(); registerWarpcovenChoices(); registerWyrmbladeChoices(); registerFellgorChoices(); registerExactionChoices(); registerHierotekChoices(); registerHunterCladeChoices(); registerKasrkinChoices(); registerLegionaryChoices(); registerNovitiateChoices(); registerChaosCultChoices(); aqChoices(); ldChoices(); nzChoices(); pmChoices(); adChoices(); rvChoices(); xvChoices(); dkChoices(); kmChoices(); pfChoices(); dkMoveChoices(); sfChoices(); scChoices(); spChoices(); ncChoices(); // (after CHOICES is defined)
 // (game.js internals the team rule files use)
 export { advanceStrategy, broadcastNear, commsBonus, contagion, count, dropMarkers, feAuto, feUse, killOff, moved, noRerollHere, nullRodded, rolls, sameTeam, spendFF, sprungNow, startOfActivation, tally, teamZh, validTarget };

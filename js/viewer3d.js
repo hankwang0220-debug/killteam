@@ -32,6 +32,7 @@ const SCULPT_NOTES={
   deathwatch:['死亡守望精修：銀色呼吸格柵、分層黑甲、銀肩甲與老兵裝具。','Deathwatch: silver respirators, layered black armour, silver pauldrons and veteran equipment.'],
   mandrakes:['曼德拉精修：凹陷眼窩、後掠髮束、蒼白肋骨輪廓與陰影布條。','Mandrakes: inset eyes, swept hair, pale rib planes and shadow rags.'],
   murderwing:['屠戮之翼精修：喙形面甲、彎角、翼狀甲片、跳躍背包散熱器與專家裝具。','Murderwing: beaked masks, horns, wing plates, jump-pack vents and specialist gear.'],
+  nobzMob:['強蠻人暴群精修：更壯的頭目身形、鉚釘板甲與金屬護顎；炸彈、槍、小刀格羅特用格羅特專屬比例。','Nobz Mob: bigger Nob frames, riveted plate and metal jaws; the Bomb, Gun and Knife Grots use the Grot proportions.'],
   wreckaKrew:['破壞專隊精修：歐克寬顎、金屬護顎、厚重鉚釘甲、手掌與炸彈史奎格裝具。','Wreckas: broad Ork jaws, metal jaw plates, riveted armour, hands and Bomb Squig equipment.'],
   nemesisClaw:['復仇之爪精修：蝠翼頭盔、骨色顎罩、閃電甲紋與專家裝具。','Nemesis Claw: bat-wing helmets, bone jaw masks, lightning armour details and specialist gear.'],
   scoutSquad:['偵察小隊精修：裸頭面容、耳機、輕型胸甲、胸前彈袋與偵察儀器。','Scouts: bare faces, headsets, light breastplates, chest pouches and reconnaissance instruments.'],

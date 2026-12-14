@@ -139,6 +139,7 @@ const LOOKS = {
   vespids: { body: 'vespid', main: '#e2691a', trim: '#e8e2d4', cloth: '#5a4a3a', skin: '#d65f16', eye: '#ff3a1a' }, // as the official miniatures: orange chitin, white T'au kit
   farstalkers: { body: 'kroot', main: '#b8a582', trim: '#5a4a3a', cloth: '#a8342a', skin: '#a89878', eye: '#e8c040' }, // official: pale tan skin, brick-red quills
   kommandos: { body: 'ork', main: '#3a3a36', trim: '#5a4a3a', cloth: '#45483c', skin: '#5f9a2b', eye: '#ff3a2a' }, // official: bright green skin, dark fatigues, red bandanas
+  nobzMob: { body: 'ork', armoured: true, main: '#3f4a52', trim: '#c9a227', cloth: '#5a2a22', skin: '#4f8a2b', eye: '#ff3a2a' }, // Nobz: dark plate with yellow Goff/Bad Moon trim, dark green skin
   wreckaKrew: { body: 'ork', armoured: true, main: '#4a4a4c', trim: '#a8302a', cloth: '#3a3a3a', skin: '#5f9a2b', eye: '#ff3a2a' }, // official: gunmetal armour with red
   hearthkyn: { body: 'votann', main: '#d07a2a', trim: '#4a4a4e', cloth: '#5a5a5e', skin: '#d8a888', eye: '#4af0ff' },
   hernkynYaegirs: { body: 'votann', bare: true, main: '#5a5e62', trim: '#c87a2a', cloth: '#b8742a', skin: '#d8a888', hair: '#c8642a' }, // official: grey armour, orange accents
@@ -173,7 +174,7 @@ export function operativeLook(team, op) {
   if (/hound|mastiff|canid|battlemutt|fenrisian wolf/i.test(n)) L.body = 'beast';
   else if (/drone(?! controller)/i.test(n)) L.body = 'drone';
   else if (/squig/i.test(n)) L.body = 'squig';
-  else if (/^grot$/i.test(n)) { L.body = 'ork'; L.grot = true; }
+  else if (/(^|\s)grot$/i.test(n)) { L.body = 'ork'; L.grot = true; } // (Grot, or the Nobz Mob's Bomb / Gun / Knife Grot)
   else if (/gheistskull|tome-skull|servo-skull|skull$/i.test(n) && !/skullclaimer/i.test(n)) L.body = 'skull';
   else if (/cherub|familiar/i.test(n)) L.body = 'cherub';
   else if (/ogryn|bullgryn/i.test(n)) L.body = 'ogryn';

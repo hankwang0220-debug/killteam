@@ -22,6 +22,7 @@ import { rvAiStrategy, rvAiUnderground, rvAiBurrow } from './raveners.js';
 import { spAiStrategy } from './spectres.js';
 import { aqAiStrategy, aqAiAbove } from './aquilons.js';
 import { ldAiMat } from './legion.js';
+import { nzAi, nzAiWeaponOk } from './nobz.js';
 import { vdAiStrategy } from './voiddancers.js';
 import { vsAiSkytorch, vsChargeAmong, vsDoSkytorch } from './vespids.js';
 import { xvAiStrategy, isXV } from './stealthsuits.js';
@@ -146,7 +147,7 @@ function shootOptions(g, op) {
   }
   const opts = [];
   const hitMod = statPenalty(g, op) ? 1 : 0;
-  for (const w of weaponsFor(g, op).filter((x) => x.type === 'ranged' && !x.rules.wkPulsa)) { // (the Pulsa rokkit is picked separately)
+  for (const w of weaponsFor(g, op).filter((x) => x.type === 'ranged' && !x.rules.wkPulsa && nzAiWeaponOk(g, op, x))) { // (the Pulsa rokkit is picked separately)
     for (const t of foes(g, op)) {
       const c = shootCheck(g, op, t, w);
       if (!c.ok) continue;
@@ -695,6 +696,7 @@ export function aiStep(g) {
     return null;
   }
   const can = Object.fromEntries(availableActions(g, op).map((a) => [a.id, a.ok]));
+  if (nzAi(g, op, can)) return null; // Nobz Mob: Hack, Klobber
   if (op.team === 'murderwing') {
     if (can.mwCarving && foes(g, op).filter((t) => edgeDist(op, t) <= 2 && visibility(g, op, t).visible).length >= 2 && !living(g, op.side).some((t) => t !== op && edgeDist(op, t) <= 2)) { doSelfAction(g, op, 'mwCarving'); return null; }
     if (can.mwShriek && op.ap >= 2) { const t = TARGET_ACTIONS.mwShriek.targets(g, op).sort((a,b) => a.wounds-b.wounds)[0]; if(t) { doTargetAction(g, op, 'mwShriek', t); return null; } }

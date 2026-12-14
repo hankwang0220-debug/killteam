@@ -38,6 +38,14 @@ Arrive in Time of Need: only the Sergeant and one other operative are set up; th
 
 Run `node tests/legion.mjs` to check the roster, set-up, markers, materialising, PYROMORTIS levels, ploys, equipment and complete AI battles.
 
+## Nobz Mob（強蠻人暴群）
+
+強蠻人暴群已加入選隊與對戰，依官方 team rules PDF 匯入殺手頭目（五種武器組合）、首領小子（四種，可重複）、火力、劈砍、巨爪、重擊（兩種）、燒烤頭目與炸彈、槍、小刀格羅特，以及四項策略計謀、四項交戰計謀與四項陣營裝備。預設八人為殺手頭目、三名格羅特與火力／劈砍／巨爪／燒烤頭目；這四個名額可改為首領小子或重擊頭目（首領小子以外每種只能一名）。PDF 沒有列出計謀的 CP 與底座大小，本模擬器計謀一律 1CP，頭目 40mm、格羅特 25mm。
+
+Might Makes Right: every Nob (not Grots) can Fight twice per activation; whenever it collects attack/defence dice or would take damage it gains a Riled token, and an Engage Nob (a Conceal order switches automatically when it helps) removes an earlier token to ignore D6 damage (not Critical Dmg from attack dice or Devastating) or to strike for +D3. Ammo Runt hides Concealed Grots in cover beyond 2" and gives Nobz near a Grot two Shoots (one with a shoota). Hack and Klobber count as Fight actions; klobbered enemies don't block friendly movement. Squeeze, Grab 'Em, Klaw Hands, 'Ard Git, Armoured Up, Burn (the Burn marker is placed on the target), Kaboom!/Boom!, Sneaky, Devious Fighter, Oi! Dat's Mine!, Let Me Try Dat One!, Green Menace, Kustom (picked in TP1), Stop Mukkin' About!, all ploys and equipment are automated (with on/off switches for the optional ones); the computer Hacks, Klobbers and buys Get Stuck In only when a Nob can use it.
+
+Run `node tests/nobz.mjs` to check the roster, Riled tokens, Ammo Runt, Hack, Klobber, Grab 'Em, Kustom, equipment, Boom! and complete AI battles.
+
 ## Mandrakes
 
 曼德拉（Mandrakes）已加入選隊與對戰，依使用者提供的 January 2026 官方 PDF 匯入六種特工、武器數值、四項策略計謀、四項交戰計謀與四項陣營裝備。預設九人為一名 Nightfiend、四名各不重複的專家與四名 Warrior；每個專家名額可改為 Warrior。一盒成軍／目前可購買的資訊依使用者提供，次要任務為 Recon / Infiltration。

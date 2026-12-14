@@ -1,10 +1,11 @@
 import { createKommandoRefinements } from './models3d-kommandos.js';
 // Dedicated gallery sculpts for Drukhari, Corsairs, shadow creatures and heavy Orks.
-const revisions={handOfArchon:'archon-2',corsairVoidscarred:'corsairs-2',mandrakes:'mandrakes-2',wreckaKrew:'wreckas-2'};
+const revisions={handOfArchon:'archon-2',corsairVoidscarred:'corsairs-2',mandrakes:'mandrakes-2',wreckaKrew:'wreckas-2',nobzMob:'nobz-2'}; // (Nobz Mob: the Wrecka plate armour on bigger Nobz; Grots keep the Kommando Grot sculpt)
 export function createRaiderSculpts(h){
   const {V,mat,box,tbox,cyl,sph,cone,limb,add,tz,aimY}=h;
   const orks=createKommandoRefinements(h);
   const revision=L=>L.refined?revisions[L.team]:undefined;
+  const heavyOrk=L=>(L.team==='wreckaKrew'||L.team==='nobzMob')&&!L.grot;
   const dark=()=>mat('#20262b',{rough:.92}),iron=()=>mat('#798084',{metal:.6,rough:.56});
   const leather=()=>mat('#554431',{rough:.96});
   function optic(g,x,y,z,r,color){
@@ -16,12 +17,14 @@ export function createRaiderSculpts(h){
     if(L.team==='handOfArchon'){B.tw*=.95;B.head*=1.06;B.armR*=.97;}
     if(L.team==='corsairVoidscarred'){B.tw*=.97;B.head*=1.06;B.wk*=.96;}
     if(L.team==='mandrakes'){B.tw*=.94;B.head*=1.07;B.td*=.95;B.armR*=1.05;}
+    if(L.team==='nobzMob'&&L.body==='ork'&&!L.grot){B.tw*=1.18;B.td*=1.16;B.sx*=1.12;B.head*=1.12;B.armR*=1.2;B.th*=.97;}
     if(L.team==='wreckaKrew'&&L.body==='ork'){B.tw*=1.12;B.td*=1.13;B.sx*=1.09;B.head*=1.10;B.armR*=1.14;B.th*=.95;}
   }
   function head(g,L,B,c){
     if(!revision(L))return false;
     const r=B.head,n=L.name.toLowerCase();
-    if(L.team==='wreckaKrew'&&L.body==='ork'){
+    if(L.team==='nobzMob'&&L.grot)return orks.head(g,{...L,team:'kommandos'},B,c)||true;
+    if(heavyOrk(L)&&L.body==='ork'){
       orks.head(g,{...L,team:'kommandos'},B,c);
       add(g,tbox(r*1.96,r*.48,r*.18,iron(),0,-r*.63,r*1.22,.68));
       for(let i=-2;i<=2;i++)add(g,cone(r*.09,r*.30,mat('#b7ae91'),i*r*.30,-r*.28,r*1.28,4));
@@ -107,7 +110,7 @@ export function createRaiderSculpts(h){
       if(/shadeweaver|abyssal/.test(n))for(let i=0;i<3;i++)add(upper,tbox(.035*k,.12*k,.012*k,dark(),(i-1)*.07*k,hipY*.65,f*.6,.55).rotateZ((i-1)*.15));
       if(/chooser/.test(n))pouch(B.tw*.46,hipY*.82,0);
     }
-    if(L.team==='wreckaKrew'){
+    if(heavyOrk(L)&&L.body==='ork'){
       for(const s of [-1,1]){
         add(upper,tbox(B.tw*.40,B.th*.40,.04*k,iron(),s*B.tw*.24,torsoY,f+.025*k,.67));
         add(fig,tbox(B.legR*1.6,B.leg*.29,.035*k,iron(),s*B.tw*.32,B.leg*.24,(s===-1?.06:-.05)*k+B.legR*.86,.68));
@@ -130,12 +133,12 @@ export function createRaiderSculpts(h){
   }
   function weapon(g,r,L){
     if(!revision(L))return;
-    if(L.team==='wreckaKrew'){
+    if(heavyOrk(L)){
       add(g,tbox(.085,.035,.14,iron(),0,.09,-.03,.70));
       for(const s of [-1,1])add(g,sph(.009,mat(L.trim),s*.054,.035,-.07));
     }
     if(L.team==='handOfArchon'||L.team==='corsairVoidscarred')for(const s of [-1,1])add(g,tbox(.012,.03,.10,mat(L.trim,{metal:.5}),s*.05,.02,-.03,.65));
   }
-  function hand(fig,L,B,at,side){return revision(L)&&L.team==='wreckaKrew'&&L.body==='ork'?orks.hand(fig,{...L,team:'kommandos'},B,at,side):false;}
+  function hand(fig,L,B,at,side){return revision(L)&&(L.team==='wreckaKrew'||L.team==='nobzMob')&&L.body==='ork'?orks.hand(fig,{...L,team:'kommandos'},B,at,side):false;}
   return {revision,proportions,head,body,finish,weapon,hand};
 }

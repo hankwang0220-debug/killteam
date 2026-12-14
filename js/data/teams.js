@@ -16,6 +16,7 @@ import { VESPIDS_TEAM } from './vespids.js';
 import { STEALTH_TEAM } from './stealthsuits.js';
 import { WOLF_TEAM } from './wolfscouts.js';
 import { LEGION_TEAM } from './legion.js';
+import { NOBZ_TEAM } from './nobz.js';
 
 // Team data. Stats follow Kill Team conventions (APL / Move / Save / Wounds,
 // weapons ATK / HIT / DMG normal/crit). Every team uses the official online datacards (stats only, ability
@@ -2566,6 +2567,7 @@ TEAMS.push(VESPIDS_TEAM);
 TEAMS.push(STEALTH_TEAM);
 TEAMS.push(WOLF_TEAM);
 TEAMS.push(LEGION_TEAM);
+TEAMS.push(NOBZ_TEAM);
 
 // ---- Inquisitorial Agents ----
 // (Requisitioned operatives from other kill teams are copies of their datacards: prefixed ids, the
