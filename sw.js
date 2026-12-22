@@ -1,7 +1,9 @@
 // Network-first service worker: always fresh when online, works offline from cache.
-const CACHE = 'killteam-v115';
+const CACHE = 'killteam-v116';
 const ASSETS = [
   'js/models3d-refinements.js',
+  'js/models3d-heads.js',
+  'js/fpv.js',
   'js/models3d-kommandos.js',
   'js/models3d-team-sculpts.js',
   'js/models3d-void-sculpts.js',
