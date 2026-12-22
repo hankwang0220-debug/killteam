@@ -258,7 +258,7 @@ export function createTerrainKit(THREE) {
     grid.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), gm));
     add(root, grid);
     if(phase==='deploy')deploy.forEach((z, i) => add(root, box((z.x1 - z.x0), 0.01, ((z.y1 ?? board.h) - (z.y0 ?? 0)), mat(i ? '#c2947e' : '#7aa4b3', { opacity: 0.12 }), (z.x0 + z.x1) / 2, 0.006, ((z.y0 ?? 0) + (z.y1 ?? board.h)) / 2)));
-    for (const t of terrain) add(root, buildPiece(t));
+    for (const t of terrain) { const piece = buildPiece(t); piece.userData.terrain = t; add(root, piece); }
     for (const d of access) add(root, lintel(d, HEIGHTS.heavy, 2));
     pads.forEach((p) => add(root, teleportPad(p)));
     objectives.forEach((o, i) => add(root, objectiveMarker(o, i)));
