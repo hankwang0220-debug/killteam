@@ -23,7 +23,7 @@ import { spAiStrategy } from './spectres.js';
 import { aqAiStrategy, aqAiAbove } from './aquilons.js';
 import { vdAiStrategy } from './voiddancers.js';
 import { vsAiSkytorch, vsChargeAmong, vsDoSkytorch } from './vespids.js';
-import { xvAiStrategy } from './stealthsuits.js';
+import { xvAiStrategy, isXV } from './stealthsuits.js';
 import { wsAiStrategy, wsAiAction, wsChargeEndOk } from './wolfscouts.js';
 import { npoTargetFor } from './missions.js';
 import { dist } from './geometry.js';
@@ -138,6 +138,11 @@ export function aiStrategy(g, side) {
 }
 
 function shootOptions(g, op) {
+  // An operative that isn't active has no AP yet: ask what it could shoot once it activates (or counteracts).
+  if (odds(op.side) && op.ap < 1 && g.active !== op.uid && !op.dead) {
+    const k = op.ap; op.ap = 1;
+    try { return shootOptions(g, op); } finally { op.ap = k; }
+  }
   const opts = [];
   const hitMod = statPenalty(g, op) ? 1 : 0;
   for (const w of weaponsFor(g, op).filter((x) => x.type === 'ranged' && !x.rules.wkPulsa)) { // (the Pulsa rokkit is picked separately)
@@ -453,11 +458,11 @@ function npoStep(g) {
   const goal = mission(g).npoGoal?.(g, op) || target;
   if (goal && can.reposition) {
     const p = pathToward(g, op, 'reposition', goal);
-    if (p) { doMove(g, op, 'reposition', p); return null; }
+    if (moveOk(g, op, 'reposition', p)) return null;
   }
   if (goal && can.dash) {
     const p = pathToward(g, op, 'dash', goal);
-    if (p) { doMove(g, op, 'dash', p); return null; }
+    if (moveOk(g, op, 'dash', p)) return null;
   }
   endActivation(g);
   return null;
@@ -474,6 +479,59 @@ export function aiAttack(g, decl) {
   return null;
 }
 
+// ---------- XV26 Stealth Battlesuits ----------
+const hasEquip = (g, side, id) => !!g.equip?.[side]?.includes(id);
+/** Hardwired Target Locks: this Concealed suit can counteract (it goes Engage and only Shoots). */
+const xvLocksCounter = (g, o) => isXV(o) && o.order === 'conceal' && !tpl(o).xvInfiltrator && !tpl(o).xvDrone && hasEquip(g, o.side, 'xvLocks');
+/** Its best shot once it's Engaged — only worth giving up Conceal for a good one. */
+const xvLockShot = (g, o) => { const s = asEngage(o, () => shootOptions(g, o)[0]?.score || 0); return s >= 3 ? s : 0; };
+/** Engage Jet Pack: the way to its goal is at least 1.5" shorter (or only possible) without climbing and dropping costs. */
+function xvJetSaves(g, op) {
+  if (engagedEnemies(g, op).length || op.xvLockOnly) return false; // (Target Locks: it only shoots)
+  const goal = pickGoal(g, op);
+  if (!goal || dist(op, goal) < 2) return false;
+  const len = () => { const ctx = moveCtx(g, op, 'reposition'); const p = findPath(ctx, goal); return p ? p.len : null; };
+  const before = len();
+  op.acted.xvJet = true;
+  const after = len();
+  delete op.acted.xvJet;
+  return after != null && (before == null || before - after >= 1.5);
+}
+/** The team's own actions: Homing Beacon, Focused Markerlight, System Jam, Photon Grenade Launcher. True when it did one. */
+function xvAiAction(g, op, can) {
+  const side = op.side;
+  const shotNow = can.shoot && shootOptions(g, op).length > 0;
+  const spareAp = (cost) => op.ap - cost >= (shotNow ? 1 : 0); // (keeps an AP for the shot it has)
+  const enemies = foes(g, op).filter((e) => e.side < 2 && e.x > -50);
+  // Homing Beacon: down early, away from enemies (one picking it up discards it), near objective markers for the CP roll.
+  if (can.xvPlaceBeacon && g.tp < MAX_TP && spareAp(1) && !enemies.some((e) => edgeDist(op, e) <= 6)) {
+    const near = (g.objectives || []).filter((o) => dist(o, op) <= 6).length;
+    if (near >= 1 || g.tp >= 2) { doSelfAction(g, op, 'xvPlaceBeacon'); return true; }
+  }
+  // Focused Markerlight: on the enemy a friendly still to shoot this turning point (or this one, after) would shoot best.
+  const fm = g.xv?.focus?.[side];
+  if (can.xvFocus && spareAp(1) && !(fm && fm.tp === g.tp && !fm.used)) {
+    const ts = TARGET_ACTIONS.xvFocus.targets(g, op);
+    const shooters = living(g, side).filter((o) => o.x > -50 && !o.reserve && (o === op ? op.ap >= 2 : o.ready) && !engagedEnemies(g, o).length);
+    let best = null;
+    for (const s of shooters) for (const x of asEngage(s, () => shootOptions(g, s))) if (ts.includes(x.t) && (!best || x.score > best.s)) best = { t: x.t, s: x.score };
+    if (best && best.s >= 2) { doTargetAction(g, op, 'xvFocus', best.t); return true; }
+  }
+  // System Jam: -1 APL on the most dangerous enemy still to activate (one already expended loses it next turning point).
+  if (can.xvJam && spareAp(actionCost(g, op, 'xvJam'))) {
+    const v = (e) => (threatOf(e) + tpl(e).apl) * (e.ready ? 1 : g.tp < MAX_TP ? 0.6 : 0);
+    const t = TARGET_ACTIONS.xvJam.targets(g, op).filter((e) => (e.aplNext || 0) >= 0 && tpl(e).apl + (e.aplNext || 0) >= 2 && v(e) > 0).sort((a, b) => v(b) - v(a))[0];
+    if (t) { doTargetAction(g, op, 'xvJam', t); return true; }
+  }
+  // Photon Grenade Launcher (Gun Drone): -2" Move on an enemy still to activate — a fighter closing in, or one heading for a marker.
+  if (can.xvPhoton && spareAp(1)) {
+    const v = (e) => (prefersMelee(e) ? 3 : 1) + (living(g, side).some((f) => edgeDist(f, e) <= 10) ? 1 : 0) + ((g.objectives || []).some((m) => dist(e, m) <= 8 && !holdingObj(g, e)) ? 1 : 0);
+    const t = TARGET_ACTIONS.xvPhoton.targets(g, op).filter((e) => e.ready && !e.xvPhoton).sort((a, b) => v(b) - v(a))[0];
+    if (t && (v(t) >= 3 || !shotNow)) { doTargetAction(g, op, 'xvPhoton', t); return true; }
+  }
+  return false;
+}
+
 // ---------- firefight ploys (交戰計謀) ----------
 /** Use a button ploy now? Spends CP only when the computer has some to spare (keeps 1 for Command Re-roll). */
 function aiButtonPloys(g, op) {
@@ -481,13 +539,18 @@ function aiButtonPloys(g, op) {
   const spare = g.cp[op.side] >= (!aiTune.legacy[op.side] && g.tp >= 3 ? 1 : 2);
   const ok = Object.fromEntries(ffButtons(g, op).map((b) => [b.id, b.ok]));
   const use = (id) => ok[id] && useFFButton(g, op, id);
-  const fresh = !Object.keys(op.acted).some((k) => !['unseen', 'accelerant', 'free'].includes(k));
+  const fresh = !Object.keys(op.acted).some((k) => !['unseen', 'accelerant', 'free', 'xvGhost'].includes(k));
   if (ok.shakeItOff && (op.aplNext || 0) < 0) return use('shakeItOff');
   // Blades of Khaine Aspect Techniques (free): Raging Heat when injured, One with the Gloom before its last action.
   if (ok.avRagingHeat && isInjured(op)) return use('avRagingHeat');
   if (ok.ssGloom && op.order === 'conceal' && op.ap <= 1 && !engagedEnemies(g, op).length) return use('ssGloom');
   if (ok.rtShootHide && op.acted?.rtRifleShot) return use('rtShootHide');
   if (!spare) return false;
+  // XV26: Engage Jet Pack when climbing or dropping is in the way of where it's going (only as it starts);
+  // Ghostshroud before a shot from an Engage order (it's back to Conceal — unseen past 3" — when the activation ends).
+  if (ok.xvJet && fresh && xvJetSaves(g, op)) return use('xvJet');
+  if (ok.xvGhost && op.order === 'engage' && !engagedEnemies(g, op).length && op.ap >= 1 && shootOptions(g, op).length
+    && (exposure(g, op, op, 'engage') > 0.5 || g.cp[op.side] >= 3)) return use('xvGhost');
   if (ok.bladewind && engagedEnemies(g, op).length && !tpl(op).exarch && prefersMelee(op)) return use('bladewind');
   if (ok.starfall && !tpl(op).exarch && op.ap >= 2 && shootOptions(g, op).length && !prefersMelee(op)) return use('starfall');
   if (fresh) {
@@ -540,16 +603,36 @@ function aiPloysFor(g, op, decl) {
  * Perform one AI step. Moves and other actions happen at once; an attack is only declared —
  * {kind: 'shoot' | 'fight', weapon, target} — so the UI can show it before rolling (see aiAttack).
  */
+/** Make the move; true when it happened or cost AP (a move the rules refuse would otherwise be tried again and again). */
+function moveOk(g, op, kind, p) {
+  if (!p) return false;
+  const ap = op.ap, at = op.x + ',' + op.y;
+  const r = doMove(g, op, kind, p);
+  return r !== false || op.ap !== ap || op.x + ',' + op.y !== at || op.dead;
+}
+
+/** Counteract picks already tried in this counteract window (keyed by turning point, turn and how many have activated). */
+const counterSeen = new WeakMap();
+function counterTried(g) {
+  const key = `${g.tp}|${g.turn}|${g.ops.filter((o) => !o.ready).length}|${g.ops.filter((o) => o.counteracted).length}`;
+  let c = counterSeen.get(g);
+  if (!c || c.key !== key) counterSeen.set(g, (c = { key, set: new Set() }));
+  return c.set;
+}
+
 export function aiStep(g) {
   if (g.turn === NPO) return npoStep(g);
   const side = g.turn;
   let op = activeOp(g);
   if (!op && g.counter) {
     // Counteract only when it buys an attack: shoot (not in control range) or fight (in control range).
-    const pick = counterCandidates(g, side)
-      .map((o) => ({ o, s: engagedEnemies(g, o).length ? 10 : (shootOptions(g, o)[0]?.score || 0) }))
+    // (an activation the rules refuse — e.g. the enemy makes it pick another — isn't tried again this time)
+    const tried = counterTried(g);
+    const pick = counterCandidates(g, side).filter((o) => !tried.has(o.uid))
+      .map((o) => ({ o, s: engagedEnemies(g, o).length ? 10 : xvLocksCounter(g, o) ? xvLockShot(g, o) : (shootOptions(g, o)[0]?.score || 0) }))
       .filter((x) => x.s > 0).sort((a, b) => b.s - a.s)[0];
     if (!pick) { passCounter(g); return null; }
+    tried.add(pick.o.uid);
     activate(g, pick.o);
     if (pick.o.netCounter) pick.o.order = 'engage'; // Network Counteract: it selects its order first
     return null;
@@ -642,6 +725,7 @@ export function aiStep(g) {
     }
     if (can.optics && op.ap >= 2 && shootOptions(g, op).length) { doOptics(g, op); return null; }
   }
+  if (op.team === 'stealthSuits' && !aiTune.legacy[op.side] && xvAiAction(g, op, can)) return null;
   if (op.team === 'nemesisClaw') {
     // Premonition: a Prescience point for 1CP; Poison Objective on a held objective marker.
     if (can.ncPremonition) { doSelfAction(g, op, 'ncPremonition'); return null; }
@@ -756,7 +840,7 @@ export function aiStep(g) {
   // (a Breach hurts whoever is just beyond it: not with a friend near the access point)
   const breachSafe = (id) => { const d = id.startsWith('twBreach_') && accessPointsOf(g).find((x) => `twBreach_${x.id}` === id); return !d || !living(g, op.side).some((o) => o !== op && dist(o, d) <= 2.5); };
   for (const id of missionActionsFor(g, op.side)) if (can[id] && !id.startsWith('twClose_') && breachSafe(id)) { doMissionAction(g, op, id); return null; }
-  if (can.pickUp && pickUpTargets(g, op).some((m) => !(m.kind === 'banner' && m.owner === op.side))) { doPickUp(g, op); return null; } // (never its own planted Banner)
+  if (can.pickUp && pickUpTargets(g, op).some((m) => !(['banner', 'xvBeacon'].includes(m.kind) && m.owner === op.side))) { doPickUp(g, op); return null; } // (never its own planted Banner or Homing Beacon)
   if (can.dakkaDash && shootOptions(g, op).length) { doDakkaDash(g, op); return null; }
   if (can.spot) {
     // Spot the enemy that friendlies within 3" of the Spotter could shoot best.
@@ -1070,7 +1154,7 @@ export function aiStep(g) {
   if (can.fallBack && isInjured(op) && !prefersMelee(op)) {
     const away = { x: op.side === 0 ? 2 : 28, y: op.y };
     const p = pathToward(g, op, 'fallBack', away);
-    if (p) { doMove(g, op, 'fallBack', p); return null; }
+    if (moveOk(g, op, 'fallBack', p)) return null;
   }
   if (can.markerlight) {
     // Mark the target it's about to shoot (Shoot and Markerlight must share a target); marker drones mark the toughest enemy.
@@ -1092,7 +1176,7 @@ export function aiStep(g) {
     if (here < 8) {
       const keep = heldObjective(g, op);
       const p = safeMove(g, op, 'reposition', keep ? null : pickGoal(g, op), op.order, { keep, bestShot: true, minGain: 2 });
-      if (p) { doMove(g, op, 'reposition', p); return null; }
+      if (moveOk(g, op, 'reposition', p)) return null; // (a move the rules refuse: shoot from here)
     }
   }
   if (can.shoot && !prefersMelee(op)) {
@@ -1101,7 +1185,7 @@ export function aiStep(g) {
   }
   if (can.charge && (prefersMelee(op) || !shootOptions(g, op).length)) {
     const p = chargePath(g, op);
-    if (p) { doMove(g, op, 'charge', p); return null; }
+    if (moveOk(g, op, 'charge', p)) return null;
   }
   if (can.shoot) {
     const best = shootOptions(g, op)[0];
@@ -1121,22 +1205,22 @@ export function aiStep(g) {
     const m = (g.objectives || []).find((x) => inControl(op, x));
     if (m && exposure(g, op, op, op.order) > 0) {
       const p = safeMove(g, op, 'reposition', null, op.order, { keep: m });
-      if (p) { doMove(g, op, 'reposition', p); return null; }
+      if (moveOk(g, op, 'reposition', p)) return null;
     }
   }
   // Heavy (Dash only) weapons: Dash first — it still covers the same ground with a Reposition after,
   // but leaves the weapon usable if a target comes into view.
   if (goal && can.dash && !prefersMelee(op) && weaponsFor(g, op).some((w) => w.type === 'ranged' && w.rules.heavy === 'dash')) {
     const p = move('dash');
-    if (p) { doMove(g, op, 'dash', p); return null; }
+    if (moveOk(g, op, 'dash', p)) return null;
   }
   if (goal && can.reposition) {
     const p = move('reposition');
-    if (p) { doMove(g, op, 'reposition', p); return null; }
+    if (moveOk(g, op, 'reposition', p)) return null;
   }
   if (goal && can.dash && !(can.shoot && shootOptions(g, op).length)) {
     const p = move('dash');
-    if (p) { doMove(g, op, 'dash', p); return null; }
+    if (moveOk(g, op, 'dash', p)) return null;
   }
   if (can.guard && !aiTune.legacy[op.side]) { doSelfAction(g, op, 'guard'); return null; }
   endActivation(g);

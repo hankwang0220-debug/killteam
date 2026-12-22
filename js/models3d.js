@@ -7,6 +7,7 @@
 import { teamDetails } from './models3d-teams.js';
 import { createWeapons } from './models3d-weapons.js';
 import { createRefinements } from './models3d-refinements.js';
+import { createHeads } from './models3d-heads.js';
 
 const MM = 1 / 25.4;
 
@@ -297,6 +298,8 @@ export function createModelKit(THREE) {
   const details = teamDetails({ THREE, V, mat, glow, box, cyl, sph, cone, limb, add, aimY, aimZ, tz, METAL, DARK, BRASS });
   const refinements = createRefinements({ THREE,V,mat,box,tbox,cyl,sph,cone,limb,add,tz,aimY,aimZ,DARK,METAL });
 
+  const heads = createHeads({ THREE, V, mat, box, tbox, cyl, sph, cone, limb, add, tz, aimY, mesh, cached, METAL, DARK, BRASS });
+
   // ----- weapons (shaped after each faction's official designs: js/models3d-weapons.js); team add-ons run on ranged ones -----
   const weapons = createWeapons({ THREE, V, mat, glow, box, cyl, sph, cone, limb, add, tz, aimY, METAL, DARK, BRASS });
   function rangedModel(r, L) { const res = weapons.ranged(r, L); details.weapon(res.g, r, L); refinements.weapon(res.g,r,L);return res; }
@@ -466,152 +469,15 @@ export function createModelKit(THREE) {
     details.body({ fig, upper, head, L, B, k, hipY, torsoY, shY, headY, hunch, front: B.td / 2, back: -B.td / 2, M: { main, trim, cloth, skin, eye }, op, picks });
     refinements.body({fig,upper,head,L,B,k,hipY,torsoY,shY,M:{main,trim,cloth,skin,eye}});
     fig.userData.humanoid = true;
+    fig.userData.eye = head.position.clone().add(head.userData.eye);
     fig.userData.headTop = (headY + B.head) / k; // stature (top of head) at size 1, for scaling to the miniatures' heights
     return fig;
   }
 
+  /** The head: the refined prototypes' own sculpts, else the battlefield heads (js/models3d-heads.js). Records the eye point. */
   function buildHead(h, L, B, c) {
-    if(refinements.head(h,L,B,c))return;
-    const r = B.head;
-    const lens = (x, y, z, rr = r * 0.18) => {const eye=sph(rr,c.eye,x,y,z,6,4);if(L.refined)eye.scale.set(1,.60,.65);return eye;};
-    const body = L.body;
-    if (L.refined && body==='marine' && !L.scout && !L.chaos) {
-      // A brow and recessed lenses give the helmet a face rather than two round eyes on a ball.
-      add(h, tbox(r*1.9,r*1.8,r*1.65,c.main,0,0,-r*.08,.87),
-        tbox(r*1.5,r*.7,r*.55,DARK(),0,-r*.05,r*.72,.9),
-        box(r*1.75,r*.22,r*.35,c.main,0,r*.27,r*.76),
-        tbox(r*.9,r*.75,r*.65,c.main,0,-r*.55,r*.65,.68));
-      for(const s of [-1,1]) {
-        const eye=box(r*.48,r*.14,r*.10,c.eye,s*r*.43,r*.02,r*1.01);eye.rotation.z=-s*.14;add(h,eye);
-        add(h,tbox(r*.35,r*.7,r*.65,c.main,s*r*.76,-r*.35,r*.42,.8));
-      }
-      for(const x of [-.22,0,.22])add(h,box(r*.09,r*.33,r*.07,DARK(),r*x,-r*.55,r*1.0));
-      if(L.leader)add(h,box(r*.28,r*.10,r*1.4,c.trim,0,r*.93,-r*.1));
-      return;
-    }
-    if (body === 'marine' && !L.scout && !L.wolf) {
-      if (L.rubric || L.batWings || L.chaos) {
-        add(h, sph(r, c.main, 0, 0, 0, 10, 8), box(r * 1.2, r * 0.5, r * 0.8, c.main, 0, -r * 0.45, r * 0.35), lens(r * 0.4, r * 0.05, r * 0.85), lens(-r * 0.4, r * 0.05, r * 0.85));
-        if (L.rubric) add(h, cone(r * 0.35, r * 2.2, c.trim, 0, r * 1.5, -r * 0.1, 6), box(r * 2.4, r * 0.25, r * 0.15, c.trim, 0, r * 0.4, 0));
-        else if (L.batWings) add(h, ...[-1, 1].map((s) => aimY(cone(r * 0.3, r * 1.6, c.main, s * r * 1.0, r * 0.7, -r * 0.1, 4), V(s * 0.6, 1, -0.2))));
-        else if (L.plague) add(h, cone(r * 0.2, r * 1.0, c.trim, 0, r * 1.0, r * 0.4, 5));
-        else add(h, ...[-1, 1].map((s) => aimY(cone(r * 0.18, r * 1.4, mat('#d8d0b8'), s * r * 0.9, r * 0.6, 0, 6), V(s * 0.8, 1, 0.3))));
-        if (L.leader && !L.rubric) add(h, ...[-1, 1].map((s) => aimY(cone(r * 0.2, r * 1.1, c.trim, s * r * 0.6, r * 0.9, -r * 0.2, 6), V(s * 0.3, 1, -0.3))));
-      } else {
-        // Mk X helmet: dome, face plate, grille and red lenses.
-        add(h, sph(r, c.main, 0, 0, 0, 10, 8), box(r * 1.2, r * 0.9, r * 0.6, c.main, 0, -r * 0.25, r * 0.6), box(r * 0.5, r * 0.35, r * 0.2, DARK(), 0, -r * 0.5, r * 0.95),
-          lens(r * 0.38, r * 0.05, r * 0.92), lens(-r * 0.38, r * 0.05, r * 0.92));
-        if (L.phobos) add(h, box(r * 0.9, r * 0.3, r * 0.3, DARK(), 0, -r * 0.4, r * 0.95));
-        if (L.leader) add(h, box(r * 0.25, r * 0.5, r * 1.8, c.trim, 0, r * 0.95, -r * 0.1));
-      }
-      if (L.team === 'deathwatch') add(h, box(r * 0.25, r * 0.15, r * 0.8, c.trim, 0, r * 0.95, 0));
-      return;
-    }
-    switch (body) {
-      case 'guard': case 'sister': case 'skitarii': case 'ratling': case 'ogryn': case 'marine': {
-        const skull = L.refined ? tbox(r*1.78,r*1.95,r*1.65,c.skin,0,0,0,.84) : sph(r, c.skin, 0, 0, 0, 10, 8); if(!L.refined)skull.scale.set(0.92, 1.05, 1);
-        add(h, skull, sph(r * 0.32, c.skin, 0, -r * 0.62, r * 0.55, 10, 8), box(r * 0.22, r * 0.34, r * 0.3, c.skin, 0, -r * 0.08, r * 0.92)); // skull, jaw, nose
-        if (!L.gasmask && !L.visor && !L.mask && !L.hood && !L.servitor && body !== 'skitarii') add(h, ...[-1, 1].map((s) => sph(r * 0.11, mat('#1e1612', { rough: 0.3 }), s * r * 0.36, r * 0.1, r * 0.86, 8, 6)), ...[-1, 1].map((s) => box(r * 0.34, r * 0.08, r * 0.1, mat('#3a2a20'), s * r * 0.36, r * 0.3, r * 0.88)), ...[-1, 1].map((s) => sph(r * 0.18, c.skin, s * r * 0.92, 0, 0, 8, 6))); // eyes, brows, ears
-        if (L.servitor) { add(h, sph(r * 1.02, METAL(), 0, r * 0.15, -r * 0.1, 8, 6), lens(r * 0.4, 0, r * 0.85, r * 0.25), cyl(r * 0.15, r * 0.15, r * 0.8, DARK(), 0, -r * 0.9, -r * 0.4)); return; }
-        if (body === 'skitarii') { add(h, sph(r * 1.25, c.cloth, 0, r * 0.15, -r * 0.2, 10, 8), box(r * 1.3, r * 1.2, r * 0.3, DARK(), 0, -r * 0.05, r * 0.85), lens(r * 0.35, r * 0.1, r * 1.0), lens(-r * 0.35, r * 0.1, r * 1.0)); return; }
-        if (L.wolf) add(h, sph(r * 1.05, mat('#c8642a'), 0, r * 0.2, -r * 0.15, 8, 6), cone(r * 0.7, r * 1.0, mat('#c8642a'), 0, -r * 0.75, r * 0.5, 6));
-        if (L.gasmask) add(h, box(r * 1.15, r * 0.9, r * 0.6, DARK(), 0, -r * 0.2, r * 0.6), cyl(r * 0.3, r * 0.3, r * 0.4, DARK(), 0, -r * 0.6, r * 1.0), lens(r * 0.4, r * 0.05, r * 0.95), lens(-r * 0.4, r * 0.05, r * 0.95));
-        if (L.visor) add(h, box(r * 1.3, r * 0.4, r * 0.8, DARK(), 0, -r * 0.1, r * 0.55), box(r * 1.1, r * 0.18, r * 0.1, c.eye, 0, 0, r * 0.98), box(r * 1.2, r * 0.5, r * 0.6, c.main, 0, -r * 0.65, r * 0.55));
-        if (L.goggles) add(h, lens(r * 0.4, r * 0.1, r * 0.9, r * 0.25), lens(-r * 0.4, r * 0.1, r * 0.9, r * 0.25));
-        if (L.mask) add(h, box(r * 1.2, r * 1.2, r * 0.5, mat('#c9a227', { metal: 0.8 }), 0, -r * 0.1, r * 0.7), ...[-1, 1].map((s) => aimY(cone(r * 0.15, r * 1.0, BRASS(), s * r * 0.8, r * 0.6, 0, 6), V(s, 1, 0))));
-        if (L.hybrid) add(h, sph(r * 1.15, c.skin, 0, r * 0.35, -r * 0.3, 8, 6), ...[0, 1, 2].map((i) => box(r * 0.2, r * 0.15, r * 1.4, mat('#5a3a6a'), 0, r * 0.9 - i * r * 0.3, -r * 0.3 - i * 0.02)));
-        if (L.hood) add(h, sph(r * 1.3, c.cloth, 0, r * 0.2, -r * 0.25, 10, 8), box(r * 1.1, r * 1.0, r * 0.3, DARK(), 0, -r * 0.05, r * 0.75), lens(r * 0.35, r * 0.05, r * 0.9, r * 0.12), lens(-r * 0.35, r * 0.05, r * 0.9, r * 0.12));
-        else if (L.void) add(h, sph(r * 1.3, mat('#a8d8f0', { opacity: 0.45, rough: 0.1 }), 0, 0, r * 0.1, 10, 8));
-        else if (body === 'sister') add(h, sph(r * 1.08, mat(L.hair || '#e8e8e8'), 0, r * 0.1, -r * 0.15, 10, 8), box(r * 2, r * 0.5, r * 1.2, mat(L.hair || '#e8e8e8'), 0, -r * 0.55, -r * 0.4));
-        else if (L.peakedCap) add(h, cyl(r * 1.05, r * 1.0, r * 0.45, c.main, 0, r * 0.75, 0, 12), cyl(r * 1.3, r * 1.3, r * 0.12, c.main, 0, r * 0.98, 0, 12), box(r * 1.2, r * 0.06, r * 0.6, DARK(), 0, r * 0.55, r * 0.8), box(r * 0.5, r * 0.15, r * 0.05, mat('#c9ccd1', { metal: 0.8 }), 0, r * 0.82, r * 1.05));
-        else if (L.coat && L.gasmask) add(h, sph(r * 1.15, c.main, 0, r * 0.25, 0, 10, 6), cone(r * 0.12, r * 0.6, METAL(), 0, r * 1.45, 0, 6), cyl(r * (L.refined?1.22:1.6), r * (L.refined?1.22:1.6), r * 0.08, c.main, 0, r * 0.1, 0, 12));
-        else if (L.carapace || L.helmet || body === 'ogryn' && !L.bare) add(h, sph(r * 1.12, c.main, 0, r * 0.25, -r * 0.05, 10, 6), cyl(r * (L.refined?1.1:1.25), r * (L.refined?1.1:1.25), r * 0.08, c.main, 0, r * 0.05, 0, 12));
-        else if (body === 'ratling') add(h, cyl(r * 0.9, r * 1.1, r * 0.5, c.cloth, 0, r * 0.8, 0, 10), cyl(r * 1.5, r * 1.5, r * 0.05, c.cloth, 0, r * 0.55, 0, 12));
-        else if (L.rags) add(h, sph(r * 1.08, mat('#3a2a24'), 0, r * 0.25, -r * 0.1, 8, 6));
-        else if (L.scout) add(h, sph(r * 1.03, mat('#3a2a20'), 0, r * 0.3, -r * 0.15, 8, 6));
-        if (L.leader && (L.coat || L.bare) && !L.gasmask) add(h, cyl(r * 1.0, r * 1.15, r * 0.5, c.main, 0, r * 0.9, 0, 10), cyl(r * 1.4, r * 1.4, r * 0.05, c.main, 0, r * 0.7, 0, 12));
-        break;
-      }
-      case 'eldar': {
-        if (L.mandrake) {
-          add(h, sph(r, c.skin, 0, 0, 0, 10, 8), lens(r * 0.4, 0, r * 0.85), lens(-r * 0.4, 0, r * 0.85), ...[0, 1, 2].map((i) => limb(V(0, r * 0.5, -r * 0.5), V((i - 1) * r * 1.2, -r * 2.5, -r * 2), r * 0.15, mat('#e8e8f0'))));
-          break;
-        }
-        add(h, sph(r, c.main, 0, 0, r * 0.1, 10, 8), cone(r * 0.6, r * 1.0, c.main, 0, -r * 0.3, r * 0.75, 6).rotateX(Math.PI / 2), lens(r * 0.4, r * 0.1, r * 0.85, r * 0.22), lens(-r * 0.4, r * 0.1, r * 0.85, r * 0.22));
-        if (L.harlequin) add(h, box(r * 1.4, r * 1.4, r * 0.1, mat('#e8e8e8', { metal: 0.6, rough: 0.2 }), 0, 0, r * 0.95), cone(r * 0.4, r * 1.2, c.trim, 0, r * 1.2, -r * 0.2, 6));
-        else if (L.drukhari) add(h, ...[-1, 0, 1].map((s) => aimY(cone(r * 0.15, r * 1.4, c.trim, s * r * 0.6, r * 0.8, -r * 0.3, 4), V(s * 0.4, 1, -0.6))));
-        else if (L.aspectKind === 'banshee') add(h, limb(V(0, r * 0.8, -r * 0.2), V(0, -r * 2.5, -r * 2.2), r * 0.35, mat('#e8e0d0'), r * 0.15));
-        else if (L.aspectKind === 'scorpion') add(h, ...[-1, 1].map((s) => cyl(r * 0.2, r * 0.2, r * 0.8, c.trim, s * r * 0.6, -r * 0.6, r * 0.7)), cone(r * 0.25, r * 1.2, c.trim, 0, r * 1.1, 0, 6));
-        else add(h, box(r * 0.25, r * 0.6, r * 2.2, L.leader ? mat('#e8c040') : c.trim, 0, r * 1.05, -r * 0.2));
-        break;
-      }
-      case 'tau': {
-        if(L.refined){
-          add(h,tbox(r*1.95,r*1.65,r*1.8,c.main,0,0,-r*.08,.85),
-            tbox(r*1.55,r*.42,r*.3,DARK(),0,-r*.13,r*.88,.85),
-            lens(r*.28,-r*.1,r*1.08,r*.22),
-            box(r*.12,r*.8,r*.18,c.trim,-r*.90,r*.5,-r*.15));
-          break;
-        }
-        add(h, sph(r, c.main, 0, 0, 0, 10, 8), box(r * 2.0, r * 0.35, r * 1.4, c.main, 0, -r * 0.2, -r * 0.1), box(r * 1.1, r * 0.4, r * 0.4, DARK(), 0, 0, r * 0.85),
-          lens(r * 0.3, 0.0, r * 1.05), lens(-r * 0.3, 0.0, r * 1.05), cyl(r * 0.25, r * 0.25, r * 0.4, DARK(), r * 1.0, 0, r * 0.3));
-        break;
-      }
-      case 'battlesuit': add(h, box(r * 1.8, r * 1.0, r * 1.6, c.main, 0, 0, 0), lens(0, 0, r * 0.85, r * 0.35), box(r * 0.2, r * 0.9, r * 0.2, DARK(), r * 0.9, r * 0.9, -r * 0.4)); break;
-      case 'kroot': {
-        add(h, sph(r * 0.9, c.skin, 0, 0, 0, 8, 6), aimZ(cone(r * 0.4, r * 1.8, mat('#c8b890'), 0, -r * 0.2, r * 1.2, 6), V(0, -0.3, 1).normalize(), UP).rotateX(Math.PI / 2), lens(r * 0.4, r * 0.2, r * 0.6), lens(-r * 0.4, r * 0.2, r * 0.6));
-        for (let i = 0; i < 5; i++) add(h, limb(V(0, r * 0.5, -r * 0.3), V((i - 2) * r * 0.5, r * (1.2 + (i % 2) * 0.4), -r * 1.8), r * 0.12, mat(L.cloth), r * 0.04));
-        break;
-      }
-      case 'ork': {
-        const sk = c.skin;
-        add(h, sph(r, sk, 0, 0, 0, 10, 8), box(r * 1.5, r * 0.7, r * 1.0, sk, 0, -r * 0.55, r * 0.55), lens(r * 0.4, r * 0.15, r * 0.85), lens(-r * 0.4, r * 0.15, r * 0.85),
-          ...[-1, 1].map((s) => cone(r * 0.1, r * 0.3, mat('#e8e0c0'), s * r * 0.5, -r * 0.2, r * 1.05, 4)));
-        if (L.grot) add(h, ...[-1, 1].map((s) => aimY(cone(r * 0.35, r * 1.4, sk, s * r * 1.2, r * 0.3, 0, 4), V(s, 0.4, 0))), cone(r * 0.25, r * 0.8, sk, 0, 0, r * 1.2, 5).rotateX(Math.PI / 2));
-        else if (L.armoured || L.leader) add(h, sph(r * 1.05, mat(L.trim, { metal: 0.6 }), 0, r * 0.35, -r * 0.1, 8, 6), cone(r * 0.12, r * 0.6, METAL(), 0, r * 1.3, 0, 5));
-        else add(h, mesh(new THREE.TorusGeometry(r * 0.95, r * 0.14, 5, 14), mat(L.team === 'kommandos' ? '#a82a24' : '#2a2a2a', { rough: 0.9 }), 0, r * 0.35, 0).rotateX(Math.PI / 2 - 0.15), L.team === 'kommandos' ? box(r * 0.25, r * 0.6, r * 0.08, mat('#a82a24', { rough: 0.9 }), r * 0.3, r * 0.05, -r * 0.95) : null); // bandana (red for Kommandos, with a knot tail)
-        break;
-      }
-      case 'votann': {
-        add(h, sph(r, c.skin, 0, 0, 0, 10, 8), cone(r * 0.85, r * 1.6, mat(L.hair || '#e8e8e8'), 0, -r * 1.0, r * 0.55, 8).rotateX(Math.PI));
-        if (!L.bare) add(h, sph(r * 1.15, c.main, 0, r * 0.25, -r * 0.05, 10, 6), box(r * 1.6, r * 0.25, r * 0.3, c.trim, 0, r * 0.15, r * 0.95), lens(r * 0.35, r * 0.1, r * 1.0), lens(-r * 0.35, r * 0.1, r * 1.0));
-        else add(h, sph(r * 1.03, mat(L.hair || '#c8642a'), 0, r * 0.3, -r * 0.15, 8, 6));
-        break;
-      }
-      case 'necron': {
-        add(h, box(r * 1.3, r * 1.5, r * 1.3, c.main, 0, 0, 0), box(r * 1.4, r * 0.25, r * 0.2, c.trim, 0, r * 0.6, r * 0.6), lens(r * 0.35, r * 0.15, r * 0.66, r * 0.22), lens(-r * 0.35, r * 0.15, r * 0.66, r * 0.22));
-        if (L.leader || L.float) add(h, ...[-1, 1].map((s) => box(r * 0.4, r * 1.8, r * 1.0, c.trim, s * r * 0.85, -r * 0.3, -r * 0.2)));
-        break;
-      }
-      case 'gor': {
-        if (L.bird) {
-          add(h, sph(r, c.skin, 0, 0, 0, 8, 6), cone(r * 0.4, r * 1.6, mat('#e8c040'), 0, -r * 0.2, r * 1.1, 4).rotateX(Math.PI / 2), lens(r * 0.5, r * 0.2, r * 0.6), lens(-r * 0.5, r * 0.2, r * 0.6),
-            cone(r * 0.3, r * 1.5, mat('#e8c040'), 0, r * 1.1, -r * 0.3, 4));
-        } else {
-          add(h, sph(r, c.skin, 0, 0, 0, 8, 6), box(r * 0.8, r * 0.7, r * 1.2, c.skin, 0, -r * 0.35, r * 0.75), lens(r * 0.45, r * 0.2, r * 0.75), lens(-r * 0.45, r * 0.2, r * 0.75),
-            ...[-1, 1].map((s) => aimY(cone(r * 0.25, r * 1.8, mat('#d8ccb0'), s * r * 0.9, r * 0.8, -r * 0.2, 6), V(s * 0.9, 1, -0.6))));
-        }
-        break;
-      }
-      case 'vespid': {
-        // As on the official miniatures: a long, narrow insect skull leaning forward, slanted dark eyes,
-        // small mandibles, and a pair of curved, branching antler-like antennae sweeping up and back.
-        const shell = mat(L.main, { rough: 0.45 }), ridge = mat('#b84e10', { rough: 0.5 }), dark = mat('#1e0a04', { metal: 0.4, rough: 0.2 });
-        const skull = sph(r * 0.8, shell, 0, r * 0.1, 0, 12, 10); skull.scale.set(0.85, 1.55, 1.05); skull.rotation.x = 0.35;
-        const snout = sph(r * 0.45, shell, 0, -r * 0.75, r * 0.45, 10, 8); snout.scale.set(0.8, 1.2, 0.9);
-        add(h, skull, snout, box(r * 0.12, r * 1.4, r * 0.12, ridge, 0, r * 0.35, r * 0.62).rotateX(0.35)); // crest ridge down the face
-        for (const s of [-1, 1]) {
-          const e = sph(r * 0.24, dark, s * r * 0.38, -r * 0.15, r * 0.68, 8, 6); e.scale.set(0.7, 1.4, 0.6); e.rotation.z = s * 0.5;
-          add(h, e, sph(r * 0.06, c.eye, s * r * 0.36, -r * 0.1, r * 0.83, 4, 3));
-          add(h, aimY(cone(r * 0.08, r * 0.4, dark, s * r * 0.18, -r * 1.2, r * 0.6, 5), V(-s * 0.6, -1, 0.3))); // mandible
-          // Antler: a main curved horn with one branch.
-          const a0 = V(s * r * 0.3, r * 1.0, r * 0.1), a1 = V(s * r * 0.6, r * 1.9, -r * 0.4), a2 = V(s * r * 0.55, r * 2.6, -r * 1.2), b1 = V(s * r * 1.0, r * 2.2, -r * 0.1);
-          add(h, limb(a0, a1, r * 0.09, shell, r * 0.07), limb(a1, a2, r * 0.07, shell, r * 0.03), limb(a1, b1, r * 0.05, shell, r * 0.02));
-        }
-        break;
-      }
-      default: add(h, sph(r, c.skin, 0, 0, 0));
-    }
+    if (refinements.head(h, L, B, c)) h.userData.eye = V(0, B.head * 0.1, B.head);
+    else heads.build(h, L, B, c);
   }
 
   function addShoulders(p, L, B, sh, c) {
@@ -818,6 +684,8 @@ export function createModelKit(THREE) {
   }
 
   // ----- non-humanoid models -----
+  /** Records the point a creature looks from (its head group's eyes), in the figure's space. */
+  const setEye = (g, head) => { g.userData.eye = head.position.clone().add(head.userData.eye); };
   function beast(op, L) {
     const n = L.name.toLowerCase(), g = new THREE.Group();
     const wolf = /wolf/.test(n), cyber = /mastiff|battlemutt|cyber/.test(n), kroot = /kroot hound/.test(n), lizard = /drakolithe/.test(n);
@@ -831,10 +699,9 @@ export function createModelKit(THREE) {
       add(g, limb(top, knee, 0.04 * k, fur), limb(knee, foot, 0.03 * k, fur), box(0.05 * k, 0.03, 0.07 * k, fur, foot.x, 0.015, foot.z + 0.02));
     }
     const neck = V(0, legY + 0.14 * k, 0.28 * k), headP = V(0, legY + 0.22 * k, 0.38 * k);
-    add(g, limb(V(0, legY + 0.08 * k, 0.2 * k), neck, 0.07 * k, fur), sph(0.09 * k, fur, headP.x, headP.y, headP.z, 8, 6));
-    add(g, tz(cyl(0.04 * k, 0.06 * k, 0.16 * k, kroot ? mat('#c8b890') : fur, 0, headP.y - 0.03 * k, headP.z + 0.1 * k, 8)));
-    add(g, ...[-1, 1].map((s) => sph(0.016 * k, glow(cyber ? '#ff3a2a' : kroot ? '#e8c040' : '#ffd040'), s * 0.045 * k, headP.y + 0.03 * k, headP.z + 0.07 * k, 6, 4)));
-    if (!kroot && !lizard) add(g, ...[-1, 1].map((s) => cone(0.03 * k, 0.08 * k, fur, s * 0.05 * k, headP.y + 0.09 * k, headP.z - 0.02 * k, 4)));
+    const head = heads.creature(wolf ? 'wolf' : cyber ? 'cyber' : kroot ? 'kroot' : lizard ? 'lizard' : 'hound', L, headP, 0.09 * k, glow(cyber ? '#ff3a2a' : kroot ? '#e8c040' : '#ffd040'), fur);
+    add(g, limb(V(0, legY + 0.08 * k, 0.2 * k), neck, 0.07 * k, fur), head);
+    setEye(g, head);
     if (kroot) for (let i = 0; i < 5; i++) add(g, limb(V(0, headP.y + 0.05, headP.z - 0.03), V((i - 2) * 0.05, headP.y + 0.12, headP.z - 0.22), 0.01, mat('#b9772f'), 0.003));
     add(g, limb(V(0, legY + 0.06 * k, -0.25 * k), V(0, legY + (lizard ? -0.15 : 0.08) * k, -(lizard ? 0.6 : 0.45) * k), 0.035 * k, fur, 0.01));
     if (cyber) add(g, box(0.18, 0.06, 0.3, mat(L.trim, { metal: 0.7 }), 0, legY + 0.18, 0), box(0.03, 0.1, 0.03, glow('#ff3a2a'), 0, legY + 0.24, -0.08));
@@ -868,9 +735,9 @@ export function createModelKit(THREE) {
   }
 
   function skullDrone(op, L) {
-    const g = new THREE.Group(), y = 0.8, bone = mat('#e8dcc0', { rough: 0.8 });
-    add(g, cyl(0.008, 0.008, y, mat('#a8d8f0', { opacity: 0.5 }), 0, y / 2, 0), sph(0.14, bone, 0, y, 0, 10, 8), box(0.14, 0.08, 0.1, bone, 0, y - 0.1, 0.06),
-      sph(0.035, glow('#ff3a2a'), 0.05, y, 0.12, 6, 4), sph(0.035, DARK(), -0.05, y, 0.12, 6, 4), cyl(0.04, 0.04, 0.08, METAL(), 0, y + 0.14, -0.03),
+    const g = new THREE.Group(), y = 0.8, bone = mat('#e8dcc0', { rough: 0.8 }), head = heads.servoSkull(V(0, y, 0), 0.14, bone, glow('#ff3a2a'));
+    setEye(g, head);
+    add(g, cyl(0.008, 0.008, y, mat('#a8d8f0', { opacity: 0.5 }), 0, y / 2, 0), head, cyl(0.04, 0.04, 0.08, METAL(), 0, y + 0.14, -0.03),
       limb(V(0.06, y + 0.1, -0.05), V(0.12, y + 0.3, -0.12), 0.006, METAL()));
     if (/tome/i.test(L.name)) add(g, box(0.22, 0.05, 0.16, mat('#6a1e1e'), 0, y - 0.2, 0.02), box(0.2, 0.04, 0.15, mat('#e8e0c8'), 0, y - 0.17, 0.02));
     if (/gheist/i.test(L.name)) add(g, tz(cyl(0.05, 0.05, 0.12, DARK(), 0, y - 0.2, 0)), sph(0.02, glow('#ff8a1a'), 0, y - 0.2, 0.07));
@@ -879,11 +746,13 @@ export function createModelKit(THREE) {
 
   function cherub(op, L) {
     const g = new THREE.Group(), y = 0.7, s = mat(/familiar/i.test(L.name) ? '#b8a0c8' : '#e8c0a0');
-    add(g, cyl(0.008, 0.008, y, mat('#a8d8f0', { opacity: 0.5 }), 0, y / 2, 0), sph(0.12, s, 0, y, 0, 10, 8), sph(0.09, s, 0, y + 0.18, 0.02, 10, 8));
+    const head = heads.cherub(V(0, y + 0.19, 0.02), 0.095, s, glow('#ff3a2a'), /familiar/i.test(L.name));
+    setEye(g, head);
+    add(g, cyl(0.008, 0.008, y, mat('#a8d8f0', { opacity: 0.5 }), 0, y / 2, 0), sph(0.12, s, 0, y, 0, 10, 8), head);
     for (const sd of [-1, 1]) add(g, limb(V(sd * 0.08, y + 0.04, 0), V(sd * 0.14, y - 0.06, 0.1), 0.03, s), limb(V(sd * 0.05, y - 0.08, 0), V(sd * 0.07, y - 0.2, 0.05), 0.035, s),
       aimY(box(0.01, 0.26, 0.12, mat('#f0f0f0'), sd * 0.16, y + 0.16, -0.1), V(sd * 0.8, 1, -0.3)));
-    if (/familiar/i.test(L.name)) add(g, ...[-1, 1].map((sd) => sph(0.02, glow('#ff3a2a'), sd * 0.035, y + 0.2, 0.09, 6, 4)), limb(V(0, y - 0.05, -0.1), V(0, y - 0.3, -0.3), 0.02, s, 0.005));
-    else add(g, cone(0.06, 0.14, BRASS(), 0.14, y - 0.12, 0.12).rotateX(-1.2), sph(0.06, mat('#c8a050'), 0, y + 0.25, 0.0, 8, 4));
+    if (/familiar/i.test(L.name)) add(g, limb(V(0, y - 0.05, -0.1), V(0, y - 0.3, -0.3), 0.02, s, 0.005));
+    else add(g, cone(0.06, 0.14, BRASS(), 0.14, y - 0.12, 0.12).rotateX(-1.2));
     return g;
   }
 
@@ -906,6 +775,7 @@ export function createModelKit(THREE) {
     const plasmacyte = /plasmacyte/i.test(L.name);
     add(g, cyl(0.008, 0.008, y, mat('#a8d8f0', { opacity: 0.5 }), 0, y / 2, 0));
     if (plasmacyte) {
+      g.userData.eye = V(0, y, 0.1);
       add(g, sph(0.1, gl, 0, y, 0, 8, 6), ...[0, 1, 2, 3].map((i) => limb(V(0, y, 0), V(Math.cos(i * 1.57) * 0.22, y - 0.12, Math.sin(i * 1.57) * 0.22), 0.012, m)));
       return g;
     }
@@ -942,15 +812,14 @@ export function createModelKit(THREE) {
     if (/tail blade/.test(ws)) add(g, aimY(box(0.015, 0.22, 0.06, bone, tip.x, tip.y + 0.1, tip.z), V(0.3, 1, -0.4)));
     else if (/pincer tail/.test(ws)) add(g, ...[-1, 1].map((s) => aimY(cone(0.025, 0.14, bone, tip.x + s * 0.03, tip.y + 0.06, tip.z), V(s * 0.5, 1, -0.3))));
     const top = pts[pts.length - 1];
-    add(g, box(0.3, 0.3, 0.22, carapace, top.x, top.y + 0.1, top.z), sph(0.1, carapace, top.x, top.y + 0.32, top.z + 0.12, 8, 6), box(0.12, 0.08, 0.14, flesh, top.x, top.y + 0.26, top.z + 0.2),
-      ...[-1, 1].map((s) => sph(0.02, glow(L.eye), top.x + s * 0.05, top.y + 0.34, top.z + 0.2, 6, 4)));
+    const head = heads.ravener(V(top.x, top.y + 0.32, top.z + 0.11), 0.115, carapace, flesh, bone, glow(L.eye));
+    add(g, box(0.3, 0.3, 0.22, carapace, top.x, top.y + 0.1, top.z), head);
+    setEye(g, head);
     for (let i = 0; i < 4; i++) add(g, cone(0.04, 0.12, bone, top.x, top.y + 0.2 - i * 0.1, top.z - 0.14).rotateX(-0.8));
-    // Chitin detail: dark seams between the carapace plates, a plated crest on the head, and teeth in the jaw.
+    // Chitin detail: dark seams between the carapace plates.
     const seam = seamMat(L.main);
     for (let i = 0; i < pts.length - 1; i++) add(g, band(pts[i], pts[i + 1], 0.5, 0.068 + i * 0.03, seam));
-    add(g, ...[0, 1, 2].map((i) => box(0.31, 0.012, 0.23, seam, top.x, top.y + 0.17 - i * 0.09, top.z)), // plate seams on the torso
-      ...[0, 1, 2].map((i) => box(0.03, 0.03, 0.08, carapace, top.x, top.y + 0.42 - i * 0.02, top.z + 0.1 - i * 0.07)), // plated crest
-      ...[-1, 0, 1].map((i) => cone(0.008, 0.03, bone, top.x + i * 0.03, top.y + 0.21, top.z + 0.27).rotateX(Math.PI))); // teeth
+    add(g, ...[0, 1, 2].map((i) => box(0.31, 0.012, 0.23, seam, top.x, top.y + 0.17 - i * 0.09, top.z))); // plate seams on the torso
     if (prime || tremor) add(g, cone(0.05, 0.22, bone, top.x, top.y + 0.48, top.z + 0.05).rotateX(-0.5));
     // Upper pair: scything talons (bigger on a Tremorscythe); lower pair: talons, rending claws or crushing claws.
     const big = tremor ? 1.5 : /felltalon/i.test(L.name) ? 1.25 : 1;
@@ -979,13 +848,13 @@ export function createModelKit(THREE) {
       const hip = V(s * 0.15, 0.65, -0.05), knee = V(s * 0.2, 0.4, 0.15), ankle = V(s * 0.2, 0.15, -0.1), foot = V(s * 0.2, 0.02, 0.05);
       add(g, limb(hip, knee, 0.08, scale), limb(knee, ankle, 0.05, scale), limb(ankle, foot, 0.035, scale), box(0.1, 0.03, 0.18, scale, foot.x, 0.015, foot.z + 0.05));
     }
-    add(g, limb(V(0, 0.75, 0.3), V(0, 1.0, 0.6), 0.09, scale), sph(0.1, scale, 0, 1.05, 0.68, 8, 6), tz(cyl(0.05, 0.08, 0.22, scale, 0, 1.02, 0.82)),
-      ...[-1, 1].map((s) => sph(0.02, glow('#ffd040'), s * 0.07, 1.08, 0.72, 6, 4)), limb(V(0, 0.7, -0.35), V(0, 0.45, -1.0), 0.07, scale, 0.015));
+    add(g, limb(V(0, 0.75, 0.3), V(0, 1.0, 0.6), 0.09, scale), heads.creature('lizard', L, V(0, 1.05, 0.68), 0.11, glow('#ffd040'), scale), limb(V(0, 0.7, -0.35), V(0, 0.45, -1.0), 0.07, scale, 0.015));
     for (let i = 0; i < 5; i++) add(g, cone(0.03, 0.1, mat('#d8b04a'), 0, 0.92 - (i > 2 ? 0.1 : 0), 0.15 - i * 0.12));
     }
     // The rider sits in the saddle, legs astride.
     const fig = humanoid(op, { ...L, body: 'eldar', float: false, seated: true, cloak: true }, picks);
     fig.position.set(0, 0.5, -0.1); fig.scale.setScalar(0.85);
+    g.userData.eye = fig.userData.eye.clone().multiplyScalar(0.85).add(fig.position); // (the rider's eyes, not the steed's)
     add(g, fig, box(0.3, 0.06, 0.35, mat(L.cloth), 0, 0.9, -0.1), ...[-1, 1].map((s) => limb(V(s * 0.08, 0.95, -0.1), V(s * 0.28, 0.72, 0.05), 0.04, mat(L.main))));
     const gold = mat('#d8b04a', { metal: 0.8, rough: 0.3 }), stripe = mat('#3a5a26', { rough: 0.7 }), claw = mat('#e8dcc0', { rough: 0.5 });
     add(g, ...[-1, 1].map((s) => box(0.012, 0.012, 0.36, gold, s * 0.15, 0.925, -0.1)), box(0.31, 0.012, 0.012, gold, 0, 0.925, 0.075), // gilded saddle rim
@@ -1079,6 +948,7 @@ export function createModelKit(THREE) {
     pm.dispose(); room.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     return env;
   }
+  const SENSOR_Y = { drone: 0.76, squig: 0.47, gadget: 0.33, macrocyte: 0.72, crawler: 0.7 }; // machines and squigs: sensor / eye height
   /** A complete miniature (model + base) for an operative of a team. */
   function buildOperative(team, op, loadout, options = {}) {
     const L = operativeLook(team, op);
@@ -1116,7 +986,11 @@ export function createModelKit(THREE) {
       root.add(limb(v0, v1, 0.05, strut, 0.035), box(0.28, 0.08, 0.2, mat('#3a3c40', { rough: 0.9 }), 0.12, 0.04, 0.05), box(0.12, 0.06, 0.1, mat('#5a5448', { rough: 1 }), -0.12, 0.03, -0.1));
     }
     root.add(fig);
-    root.userData = { opId: op.id, look: L, picks, sculptKind:fig.userData.sculptKind };
+    fig.updateMatrix();
+    // Where the operative looks from, in the model's space: its eyes, or the middle of the sensor of a machine without a head.
+    const top = fig.userData.eye ? 0 : new THREE.Box3().setFromObject(fig).max.y;
+    const eye = fig.userData.eye ? fig.userData.eye.clone().applyMatrix4(fig.matrix) : V(0, Math.min(SENSOR_Y[L.body] ?? 9, top * 0.85), 0.2);
+    root.userData = { opId: op.id, look: L, picks, sculptKind:fig.userData.sculptKind, eye };
     return mergeByMaterial(root);
   }
 

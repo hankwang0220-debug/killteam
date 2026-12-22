@@ -8,6 +8,7 @@ import { handleRotation, rectCorners } from './geometry.js';
 import { L, getLang } from './i18n.js';
 import { TEAM_MAP } from './data/teams.js';
 import { climbHeight } from './path.js';
+import { sightReport, onBoard } from './fpv.js';
 
 /** Height of a model's base (inches): the model kit builds it below y = 0, so models stand this high to show it — cover is judged from the base. */
 const BASE_H = .12;
@@ -15,6 +16,10 @@ const BASE_H = .12;
 /** Live hints, drawn on their own glowing layer above the bases: move range, route, ghost base, start point, sprint cone, attack line, placement warnings, measuring. */
 const HINTS = '.ring,.path,.ghost,.pathlen,.move-anchor,.los,.losfan,.placement-block,.placement-edge,.placement-base,.placement-cross,.placement-label,#measure,[class^="sprint"]';
 const FLOOR_DROP = 'rect.heavy,rect.light,rect.wire,.tlabel,.cover-ranges,.tw-access,.tw-pad';
+
+/** First-person verdicts: mark (readable without colour), colour and wording. */
+const SIGHT={shoot:['◎','#4fd16a','可以射擊','Can shoot'],valid:['○','#ffd24a','有效目標（目前不能射擊）','Valid target (cannot shoot now)'],seen:['◉','#ff9a4a','看得見，但不能射擊','Visible, cannot be shot'],hidden:['✕','#93a0b4','看不見','Not visible']};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 let live=null, load=null, generation=0;
 let remembered=null;
@@ -26,7 +31,7 @@ export function battleModelSpec(g,o) {
   if(o.dead || o.reserve || o.placed===false || !Number.isFinite(o.x) || !Number.isFinite(o.y) || o.x<0 || o.y<0)return null;
   const b=boardOf(g);
   return {uid:o.uid,key:`${o.team}|${o.tplId}|${o.loadout||''}`,team:TEAM_MAP[o.team] || team(g,o.side),template:tpl(o),loadout:o.loadout,
-    x:o.x-b.w/2,z:o.y-b.h/2,rotation:-(o.facing ?? (o.side===0?0:Math.PI))-Math.PI/2};
+    x:o.x-b.w/2,z:o.y-b.h/2,rotation:Math.PI/2-(o.facing ?? (o.side===0?0:Math.PI))}; // (models are built facing +Z)
 }
 export function battleBoardData(g) {
   return {board:boardOf(g),terrain:g.terrain,objectives:g.objectives,deploy:deployZones(g),pads:g.pads||[],access:accessPointsOf(g),
@@ -35,8 +40,9 @@ export function battleBoardData(g) {
 export function battle3dMarkup(svg) {
   return `<div class="battle3d-stage"><div class="battle3d-source" aria-hidden="true">${svg}</div>
     <div class="battle3d-host"></div><p class="battle3d-status" role="status">${L('載入 3D 對戰…','Loading the 3D battlefield…')}</p>
-    <div class="battle3d-tools" aria-label="${L('地圖顯示','Map display')}"><button data-act="3dreset">${L('全圖','Whole map')}</button><button data-act="3dtop">${L('俯視','Top view')}</button><button data-act="3doblique">${L('斜視','Oblique')}</button><button data-act="3dfocus">${L('聚焦棋子','Focus unit')}</button><button data-act="3dcover" aria-pressed="false">${L('淡化地形','Fade terrain')}</button><button data-act="3dlabels" aria-pressed="false">${L('完整資訊','Full details')}</button><button data-act="3dterrain" aria-pressed="false">${L('地形標示','Terrain labels')}</button></div>
+    <div class="battle3d-tools" aria-label="${L('地圖顯示','Map display')}"><button data-act="3dreset">${L('全圖','Whole map')}</button><button data-act="3dtop">${L('俯視','Top view')}</button><button data-act="3doblique">${L('斜視','Oblique')}</button><button data-act="3dfocus">${L('聚焦棋子','Focus unit')}</button><button data-act="3dfp" aria-pressed="false">${L('棋子視角','Model view')}</button><button data-act="3dcover" aria-pressed="false">${L('淡化地形','Fade terrain')}</button><button data-act="3dlabels" aria-pressed="false">${L('完整資訊','Full details')}</button><button data-act="3dterrain" aria-pressed="false">${L('地形標示','Terrain labels')}</button></div>
     <div class="battle3d-context" role="status" hidden></div>
+    <div class="battle3d-fp" hidden><div class="fp-tags"></div><div class="fp-cross" aria-hidden="true"></div><div class="fp-list" role="group" aria-label="${L('敵方特工','Enemy operatives')}"></div><div class="fp-foot"><div class="fp-verdict" role="status"></div><p class="fp-hint">${L('拖曳或 WASD／方向鍵轉頭 · 滾輪／雙指縮放 · 點敵人對準（選好武器時直接指定目標）· Esc 離開　牆後看不見的敵人不顯示；半透明地形不阻擋視線','Drag or WASD / arrow keys to look · wheel / pinch to zoom · click an enemy to aim (declares the attack once a weapon is chosen) · Esc to leave. Enemies behind walls are not drawn; see-through terrain does not block sight')}</p></div></div>
     <p class="battle3d-hint">${L('點模型選取／點地面操作 · WASD／方向鍵平移 · 拖空白或右鍵旋轉 · 中鍵平移 · 滾輪縮放 · 雙指縮放／平移','Click models / ground to play · WASD / arrow keys to pan · drag empty space or right-drag to orbit · middle-drag to pan · wheel to zoom · two fingers to zoom/pan')}</p></div>`;
 }
 export async function mountBattle3d(root,g,ui,callbacks) {
@@ -88,6 +94,8 @@ function createView(T,initial) {
   const pose=remembered?{...remembered,target:remembered.target.clone()}:{theta:0,phi:.7,distance:45,target:new T.Vector3()};
   let faded=false,details=false,showTerrain=false,drag=null,pieceMats=[],hidden=new Set(),lastFade=0;
   const fadeRay=new T.Raycaster();
+  // First-person view: {uid, sel, yaw, pitch, fov, goal, focus, report}. The eye stands over the base's centre, where the rules draw sight lines from.
+  let fp=null;const FOV=camera.fov;
   const pointers=new Map();
   const keys=new Set(),keyDirections={KeyW:[0,-1],ArrowUp:[0,-1],KeyS:[0,1],ArrowDown:[0,1],KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0]};
   const keyAliases={w:'KeyW',a:'KeyA',s:'KeyS',d:'KeyD',arrowup:'ArrowUp',arrowdown:'ArrowDown',arrowleft:'ArrowLeft',arrowright:'ArrowRight'};
@@ -95,6 +103,7 @@ function createView(T,initial) {
   const clearKeys=()=>keys.clear();
   function editing(target){return !!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
   function keyDown(e){
+    if(fp&&e.key==='Escape'&&!e.defaultPrevented&&root?.isConnected&&!editing(e.target)&&!document.querySelector('#modal-root .modal, [role="dialog"], dialog[open]')){leaveFp();return;}
     const code=cameraKey(e);if(!code)return;
     if(!root?.isConnected || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || editing(e.target) || document.querySelector('#modal-root .modal, [role="dialog"], dialog[open]')){clearKeys();return;}
     e.preventDefault();const first=!keys.has(code);keys.add(code);if(first)keyboardPan(1/60);
@@ -114,6 +123,7 @@ function createView(T,initial) {
     const x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
     const z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'));
     const length=Math.hypot(x,z);if(!length)return;
+    if(fp){look(-x*dt*fp.fov*.025,-z*dt*fp.fov*.015);return;}
     const step=pose.distance*.35*dt/length;
     pose.target.x+=(x*Math.cos(pose.theta)+z*Math.sin(pose.theta))*step;
     pose.target.z+=(-x*Math.sin(pose.theta)+z*Math.cos(pose.theta))*step;
@@ -157,7 +167,7 @@ function createView(T,initial) {
       if(!o || o.userData.modelKey!==spec.key){
         if(o){disposeLabel(o);units.remove(o);}
         if(!templates.has(spec.key)) {const model=kit.buildOperative(spec.team,spec.template,spec.loadout);templates.set(spec.key,model);collect(model);}
-        o=templates.get(spec.key).clone(true);o.userData={uid:op.uid,modelKey:spec.key};o.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});units.add(o);models.set(op.uid,o);
+        o=templates.get(spec.key).clone(true);o.userData={uid:op.uid,modelKey:spec.key,eye:templates.get(spec.key).userData.eye};o.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});units.add(o);models.set(op.uid,o);
       }
       o.position.set(spec.x,BASE_H,spec.z);o.rotation.y=spec.rotation; // (raised so its base shows: cover is judged from the base)
       const full=details||ui.sel===op.uid||ui.peek===op.uid||hoverUid===op.uid||g.active===op.uid,marks=`${op.order==='conceal'?'◈':'◆'}${op.ready?'●':'○'}`;
@@ -167,6 +177,8 @@ function createView(T,initial) {
     rings.clear(); // (shared geometry and materials: disposed in stop)
     shadowsDirty=labelsDirty=true; // (models may have moved)
     for(const op of g.ops){if(!keep.has(op.uid))continue;const selected=(ui.sel===op.uid||ui.peek===op.uid),highlight=ui.highlight?.get(op.uid);
+      const seen=fp&&fp.report.find(r=>r.uid===op.uid);
+      if(fp){if(seen&&seen.status!=='hidden')ring(op.x,op.y,radius(op)+.025,SIGHT[seen.status][1]);continue;}
       ring(op.x,op.y,radius(op)+.025,team(g,op.side).color,.4);
       if(selected||highlight)ring(op.x,op.y,radius(op)+.10,selected?'#ffe08a':highlight.includes('target')?'#ff6c6c':'#f0ad55');
     }
@@ -179,7 +191,7 @@ function createView(T,initial) {
         model.traverse(n=>{if(!n.isMesh)return;const mesh=new T.Mesh(n.geometry,outlineMaterial);mesh.applyMatrix4(inverse.clone().multiply(n.matrixWorld));mesh.scale.multiplyScalar(1.035);mesh.renderOrder=3;shell.add(mesh);});
         c={key:model.userData.modelKey,shell};outlines.set(uid,c);}
       c.shell.position.copy(model.position);c.shell.rotation.copy(model.rotation);silhouettes.add(c.shell);}
-    syncContext();
+    showFpModels();syncContext();
   }
   function syncTerrain() {
     const key=JSON.stringify(battleBoardData(g));if(key===terrainKey)return;terrainKey=key;
@@ -205,12 +217,14 @@ function createView(T,initial) {
     terrainLabels.visible=showTerrain;labelsDirty=true;
   }
   const setFade=(o,on)=>{for(const m of [o.material].flat()){if(m.transparent!==on){m.transparent=on;m.needsUpdate=true;}m.opacity=on?.22:1;m.depthWrite=!on;}if(o.castShadow===on){o.castShadow=!on;shadowsDirty=true;}};
-  function fadeTerrain(){terrain?.traverse(o=>{if(o.userData.fadeable)setFade(o,faded||hidden.has(pieceOf(o)));});}
+  function fadeTerrain(){terrain?.traverse(o=>{if(o.userData.fadeable){const piece=pieceOf(o);setFade(o,fp?seeThrough(piece.userData.terrain):faded||hidden.has(piece));}});}
+  /** Terrain the rules look past (Light terrain, wire, Heavy terrain with openings) is see-through in first person, so the picture matches the verdict. */
+  const seeThrough=t=>!!t&&(t.kind!=='heavy'||t.blocksSight===false);
   /** The terrain piece (a direct child of the board) a mesh belongs to. */
   function pieceOf(o){while(o.parent && o.parent!==terrain)o=o.parent;return o;}
   // Terrain between the camera and a model fades on its own (the "Fade terrain" button still fades all of it).
   function autoFade(now){
-    if(!terrain || now-lastFade<120)return;lastFade=now;
+    if(!terrain || fp || now-lastFade<120)return;lastFade=now;
     const next=new Set(),eye=camera.position,to=new T.Vector3();
     for(const o of models.values()){
       if(![ui.sel,ui.peek,hoverUid,g.active].includes(o.userData.uid))continue;
@@ -228,7 +242,7 @@ function createView(T,initial) {
     const clone=source.cloneNode(true),src=[source,...source.querySelectorAll('*')],dst=[clone,...clone.querySelectorAll('*')];
     const props=['fill','fill-opacity','stroke','stroke-width','stroke-opacity','stroke-dasharray','opacity','font-family','font-size','font-weight','text-anchor','paint-order','stroke-linecap','stroke-linejoin'];
     src.forEach((node,i)=>{const style=getComputedStyle(node);for(const k of props){const v=style.getPropertyValue(k);if(v)dst[i].style.setProperty(k,v);}});
-    clone.querySelectorAll('.op,.equipment-preview,.equipment-rotation-handles').forEach(n=>n.remove());
+    clone.querySelectorAll('.op,.hptag,.equipment-preview,.equipment-rotation-handles').forEach(n=>n.remove());
     // The 3D scene shows the terrain, hatchways and teleport pads itself: the floor keeps only zones, grid, objectives, markers and the live overlays.
     clone.querySelectorAll(FLOOR_DROP).forEach(n=>n.remove());
     clone.querySelectorAll('.mat,rect[fill="url(#grid)"]').forEach(n=>n.remove());
@@ -277,7 +291,7 @@ function createView(T,initial) {
     syncContext(angle);
   }
   function syncContext(angle=ui.equipmentPreview?.angle){
-    const el=root?.querySelector('.battle3d-context');if(!el)return;let text='';
+    const el=root?.querySelector('.battle3d-context');if(!el)return;let text='';if(fp){el.hidden=true;return;}
     const pending=g.phase==='deploy'&&!g.eqDeploy?.done?g.eqDeploy?.queues[g.eqDeploy.turn]?.[0]:null;
     if(pending){const n=equipmentItemName(pending.item),name=L(n.zh,n.en);
       text=`${L('正在部署：','Deploying: ')}${name} · ${ui.equipmentPreview?`${angle}° · ${equipmentPlacement(g,ui.equipmentPreview.p,angle)?L('位置合法，請按右側「確認部署」','Legal; press Confirm deployment on the right'):L('位置不合法，請調整','Illegal position; adjust preview')}`:L('點地面預覽位置','Click ground to preview')}`;
@@ -286,10 +300,78 @@ function createView(T,initial) {
     }else{const op=g.ops.find(o=>o.uid===(hoverUid||ui.peek||ui.sel));if(op){const spec=tpl(op),weapons=spec.loadouts?.[op.loadout]||spec.weapons||[];const gear=[...new Set(weapons.map(w=>w.name?.[getLang()]||w.name?.en).filter(Boolean))].join(' / ');text=`${opName(op,getLang())} · ${op.wounds}/${op.maxW} ${L('生命','wounds')}${gear?` · ${gear}`:''}`;}}
     el.textContent=text;el.hidden=!text;
   }
-  function syncTools(){for(const [action,on]of [['3dcover',faded],['3dlabels',details],['3dterrain',showTerrain]]){const button=root?.querySelector(`[data-act="${action}"]`);button?.classList.toggle('on',on);button?.setAttribute('aria-pressed',String(on));}const focus=root?.querySelector('[data-act="3dfocus"]');if(focus)focus.disabled=!models.has(ui.peek||ui.sel||g.active);}
+  function syncTools(){for(const [action,on]of [['3dfp',!!fp],['3dcover',faded],['3dlabels',details],['3dterrain',showTerrain]]){const button=root?.querySelector(`[data-act="${action}"]`);button?.classList.toggle('on',on);button?.setAttribute('aria-pressed',String(on));}const focus=root?.querySelector('[data-act="3dfocus"]');if(focus)focus.disabled=!models.has(ui.peek||ui.sel||g.active);
+    const view=root?.querySelector('[data-act="3dfp"]');if(view){view.disabled=!fp&&!models.has(ui.peek||ui.sel||g.active);view.textContent=fp?L('離開棋子視角','Leave model view'):L('棋子視角','Model view');}}
   function status(text=''){const el=root?.querySelector('.battle3d-status');if(el){el.textContent=text;el.hidden=!text;}}
-  function updateCamera(){camera.position.set(pose.target.x+pose.distance*Math.sin(pose.phi)*Math.sin(pose.theta),pose.distance*Math.cos(pose.phi),pose.target.z+pose.distance*Math.sin(pose.phi)*Math.cos(pose.theta));camera.lookAt(pose.target);camera.updateMatrixWorld();}
+  function updateCamera(){
+    if(fp){const o=models.get(fp.uid);if(o){camera.position.set(o.position.x,BASE_H+o.userData.eye.y,o.position.z);const c=Math.cos(fp.pitch);camera.lookAt(camera.position.x+Math.sin(fp.yaw)*c,camera.position.y+Math.sin(fp.pitch),camera.position.z+Math.cos(fp.yaw)*c);camera.updateMatrixWorld();}return;}
+    camera.position.set(pose.target.x+pose.distance*Math.sin(pose.phi)*Math.sin(pose.theta),pose.distance*Math.cos(pose.phi),pose.target.z+pose.distance*Math.sin(pose.phi)*Math.cos(pose.theta));camera.lookAt(pose.target);camera.updateMatrixWorld();}
+  // ----- first-person view -----
+  const opOf=uid=>g.ops.find(o=>o.uid===uid);
+  function enterFp(uid){
+    if(!models.has(uid))return;
+    fp={uid,sel:ui.sel,yaw:models.get(uid).rotation.y,pitch:0,fov:60,goal:null,focus:null,report:[]};camera.near=.04;hoverUid=null;
+    fp.report=sightReport(g,opOf(uid));if(fp.report[0])aim(fp.report[0].uid,true);
+    hintLayer.material.depthTest=true;hintLayer.material.needsUpdate=true; // (the hints lie on the ground here instead of glowing through walls)
+    fadeTerrain();syncModels();syncFp();syncTools();updateCamera();
+  }
+  function leaveFp(){
+    if(!fp)return;fp=null;camera.near=.1;camera.fov=FOV;camera.updateProjectionMatrix();
+    for(const o of models.values())o.visible=true;silhouettes.visible=true;hintLayer.material.depthTest=false;hintLayer.material.needsUpdate=true;
+    fadeTerrain();syncModels();syncFp();syncTools();updateCamera();
+  }
+  /** Turn towards an operative and zoom so that it fills a readable part of the view. */
+  function aim(uid,snap=false){
+    const from=models.get(fp.uid),to=models.get(uid);if(!from||!to)return;
+    const dx=to.position.x-from.position.x,dz=to.position.z-from.position.z,d=Math.hypot(dx,dz)||.01;
+    fp.focus=uid;fp.goal={yaw:Math.atan2(dx,dz),pitch:Math.atan2(Math.min(1,to.userData.eye.y*.75)-from.userData.eye.y,d),fov:Math.max(16,Math.min(60,2*Math.atan(2.4/d)*180/Math.PI))};
+    if(snap)Object.assign(fp,fp.goal,{goal:null});
+    syncFp();
+  }
+  function look(dYaw,dPitch){fp.goal=null;fp.yaw+=dYaw;fp.pitch=Math.max(-1.3,Math.min(1.3,fp.pitch+dPitch));}
+  function zoomFp(k){if(fp.goal)Object.assign(fp,{goal:null});fp.fov=Math.max(10,Math.min(80,fp.fov*k));}
+  function stepFp(dt){
+    if(fp.goal){const k=1-Math.exp(-dt*9),turn=Math.atan2(Math.sin(fp.goal.yaw-fp.yaw),Math.cos(fp.goal.yaw-fp.yaw));fp.yaw+=turn*k;fp.pitch+=(fp.goal.pitch-fp.pitch)*k;fp.fov+=(fp.goal.fov-fp.fov)*k;if(Math.abs(turn)<.001&&Math.abs(fp.goal.fov-fp.fov)<.05)fp.goal=null;}
+    if(camera.fov!==fp.fov){camera.fov=fp.fov;camera.updateProjectionMatrix();}
+  }
+  /** Its own body, and enemies the rules say it can't see (a helmet over a broken wall would mislead), aren't drawn. */
+  function showFpModels(){if(!fp)return;silhouettes.visible=false;for(const [uid,o]of models)o.visible=uid!==fp.uid&&fp.report.find(r=>r.uid===uid)?.status!=='hidden';}
+  /** After every game change: judge the board again, and follow the player's selection to another operative of the same side. */
+  function refreshFp(){
+    if(!fp)return;
+    const chosen=opOf(ui.sel),old=opOf(fp.uid);
+    if(ui.sel!==fp.sel&&ui.sel!==fp.uid&&onBoard(chosen)&&chosen.side===old?.side){const uid=ui.sel;leaveFp();enterFp(uid);return;}
+    fp.sel=ui.sel;
+    if(!models.has(fp.uid)){leaveFp();return;}
+    fp.report=sightReport(g,opOf(fp.uid));if(!fp.report.some(r=>r.uid===fp.focus))fp.focus=fp.report[0]?.uid||null;
+    syncModels();syncFp();
+  }
+  function syncFp(){
+    const el=root?.querySelector('.battle3d-fp');root?.classList.toggle('fp-on',!!fp);if(!el)return;el.hidden=!fp;if(!fp)return;
+    const op=opOf(fp.uid),name=o=>`${o.num} ${esc(opName(o,getLang()))}`;
+    el.querySelector('.fp-list').innerHTML=`<b>👁 ${name(op)}</b>${fp.report.map(r=>`<button data-fp="${r.uid}" class="${r.uid===fp.focus?'on':''}" style="--sc:${SIGHT[r.status][1]}"><i>${SIGHT[r.status][0]}</i> ${name(opOf(r.uid))} <small>${r.dist.toFixed(1)}″</small></button>`).join('')||`<small>${L('場上沒有敵人','No enemies on the board')}</small>`}`;
+    el.querySelector('.fp-tags').innerHTML=fp.report.filter(r=>r.status!=='hidden').map(r=>`<button tabindex="-1" data-fp="${r.uid}" class="${r.uid===fp.focus?'on':''}" style="--sc:${SIGHT[r.status][1]}">${SIGHT[r.status][0]} ${opOf(r.uid).num}</button>`).join('');
+    const r=fp.report.find(x=>x.uid===fp.focus),box=el.querySelector('.fp-verdict');box.hidden=!r;if(!r)return;
+    const [mark,color,zh,en]=SIGHT[r.status],w=r.weapons.map(n=>esc(n[getLang()]||n.en));box.style.setProperty('--sc',color);
+    box.innerHTML=`<b>${mark} ${L(zh,en)}</b> · ${name(opOf(r.uid))} · ${r.dist.toFixed(1)}″${r.cover&&r.status!=='hidden'?` · 🛡 ${L('有掩護','In cover')}`:''}${r.obscured&&r.status!=='hidden'?` · 🌫 ${L('被遮蔽','Obscured')}`:''}`
+      +(r.status==='hidden'?`<small>${L('視線被牆或重型地形擋住','Blocked by a wall or Heavy terrain')}</small>`:'')+(r.why?`<small>${esc(L(r.why.zh,r.why.en))}</small>`:'')+(w.length?`<small>${L('可用武器：','Weapons: ')}${w.join(L('、',', '))}</small>`:'');
+  }
+  const tagPos=new T.Vector3();
+  function layoutTags(){
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    for(const tag of root.querySelectorAll('.fp-tags button')){const o=models.get(tag.dataset.fp);if(!o){tag.hidden=true;continue;}
+      tagPos.set(o.position.x,BASE_H+o.userData.eye.y+.28,o.position.z);const front=tagPos.clone().applyMatrix4(camera.matrixWorldInverse).z<0;tagPos.project(camera);
+      tag.hidden=!front||Math.abs(tagPos.x)>1.05;tag.style.transform=`translate(${((tagPos.x+1)*w/2).toFixed(1)}px,${Math.max(66,(1-tagPos.y)*h/2).toFixed(1)}px) translate(-50%,-100%)`;}
+  }
+  /** Clicking an enemy aims at it; if it's a highlighted target of the chosen weapon or action, that declares it too (as on the board). */
+  function pickFp(uid,e){
+    const op=opOf(uid);if(!op||uid===fp.uid)return;
+    if(fp.report.some(r=>r.uid===uid))aim(uid);
+    if(ui.highlight?.has(uid)&&g.active===fp.uid)callbacks.click({x:op.x,y:op.y},uid,e);
+  }
   function control(action){
+    if(action==='3dfp'){if(fp)leaveFp();else enterFp(ui.peek&&models.has(ui.peek)?ui.peek:models.has(ui.sel)?ui.sel:g.active);return;}
+    if(fp&&['3dreset','3dtop','3doblique','3dfocus'].includes(action))leaveFp();
     if(action==='3dcover'){faded=!faded;fadeTerrain();}
     else if(action==='3dlabels'){details=!details;syncModels();}
     else if(action==='3dterrain'){showTerrain=!showTerrain;if(showTerrain)buildTerrainLabels();terrainLabels.visible=showTerrain;labelsDirty=true;}
@@ -299,13 +381,14 @@ function createView(T,initial) {
     else if(action==='3dreset'){pose.target.set(0,0,0);pose.theta=0;pose.phi=.7;const b=boardOf(g),aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);pose.distance=Math.max(b.h,b.w/Math.min(aspect,1.5))*1.7;}
     syncTools();updateCamera();
   }
-  const toolClick=e=>{const button=e.target.closest('.battle3d-tools button');if(button){e.stopPropagation();control(button.dataset.act);}};
+  const toolClick=e=>{const button=e.target.closest('.battle3d-tools button');if(button){e.stopPropagation();control(button.dataset.act);return;}
+    const tag=fp&&e.target.closest('.battle3d-fp [data-fp]');if(tag){e.stopPropagation();pickFp(tag.dataset.fp,e);}};
   // Labels retain legible screen size while zooming; optional terrain labels yield to unit labels.
   // Only when the view or the labels changed (not every frame).
   const labelPos=new T.Vector3(),labelView3=new T.Vector3();
   function layoutLabels(){
     const height=Math.max(1,canvas.clientHeight),width=canvas.clientWidth;
-    const view=`${pose.theta.toFixed(4)}|${pose.phi.toFixed(4)}|${pose.distance.toFixed(3)}|${pose.target.x.toFixed(3)}|${pose.target.z.toFixed(3)}|${width}|${height}`;
+    const view=`${pose.theta.toFixed(4)}|${pose.phi.toFixed(4)}|${pose.distance.toFixed(3)}|${pose.target.x.toFixed(3)}|${pose.target.z.toFixed(3)}|${width}|${height}|${fp?`${fp.uid}${fp.yaw}${fp.pitch}${fp.fov}`:''}`;
     if(!labelsDirty&&view===labelView)return;labelsDirty=false;labelView=view;
     const occupied=[],position=labelPos;
     scene.updateMatrixWorld();
@@ -316,30 +399,33 @@ function createView(T,initial) {
       const x=(position.x+1)*width/2,y=(1-position.y)*height/2,w=pixels*sprite.userData.ratio;
       const rect={l:x-w/2,r:x+w/2,t:y-pixels/2,b:y+pixels/2};
       const isTerrain=parent.parent===terrainLabels;
-      sprite.visible=depth>0&&position.z<=1&&(!isTerrain||!occupied.some(r=>rect.l<r.r+4&&rect.r>r.l-4&&rect.t<r.b+4&&rect.b>r.t-4));
+      sprite.visible=!fp&&depth>0&&position.z<=1&&(!isTerrain||!occupied.some(r=>rect.l<r.r+4&&rect.r>r.l-4&&rect.t<r.b+4&&rect.b>r.t-4));
       if(sprite.visible)occupied.push(rect);
     }
   }
   function cast(e) {const r=canvas.getBoundingClientRect();ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);}
   function point(e){cast(e);const p=ray.ray.intersectPlane(floor,new T.Vector3());return p?worldToBoard(g,p):null;}
   function pick(e){cast(e);scene.updateMatrixWorld(true);
-    for(const hit of ray.intersectObjects([...preview.children,...models.values()],true)){let n=hit.object;while(n){if(n.userData.handle!=null)return {handle:n.userData.handle};if(n.userData.uid)return {uid:n.userData.uid};n=n.parent;}}
+    for(const hit of ray.intersectObjects([...preview.children,...[...models.values()].filter(o=>o.visible)],true)){let n=hit.object;while(n){if(n.userData.handle!=null)return {handle:n.userData.handle};if(n.userData.uid)return {uid:n.userData.uid};n=n.parent;}}
     return {};
   }
   function pan(dx,dy){const k=pose.distance/Math.max(canvas.clientHeight,1)*.7;pose.target.x+=(-dx*Math.cos(pose.theta)+dy*Math.sin(pose.theta))*k;pose.target.z+=(dx*Math.sin(pose.theta)+dy*Math.cos(pose.theta))*k;}
   function down(e){if(e.button>2)return;e.preventDefault();canvas.focus({preventScroll:true});pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);
     if(pointers.size===2){drag={mode:'gesture',moved:true,span:gesture().span,mid:gesture().mid};return;}
+    if(fp){drag={id:e.pointerId,mode:'look',start:{x:e.clientX,y:e.clientY},last:{x:e.clientX,y:e.clientY},hit:pick(e),moved:false};return;}
     const hit=pick(e),p=point(e),op=hit.uid&&g.ops.find(o=>o.uid===hit.uid);
     const canDrag=e.button===0 && !callbacks.measuring() && op && g.phase==='deploy' && (!g.eqDeploy || g.eqDeploy.done) && canPlace(g,op) && op.placed!==false && op.side!==g.ai;
     drag={id:e.pointerId,start:{x:e.clientX,y:e.clientY},last:{x:e.clientX,y:e.clientY},hit,p,mode:e.button===0&&!callbacks.measuring()&&hit.handle!=null?'rotate':canDrag?'unit':e.button===1||e.shiftKey?'pan':'orbit',reverseOrbit:e.button===0&&e.pointerType!=='touch',moved:false,angle:ui.equipmentPreview?.angle||0};
   }
   function gesture(){const ps=[...pointers.values()];return {span:Math.hypot(ps[1].x-ps[0].x,ps[1].y-ps[0].y),mid:{x:(ps[0].x+ps[1].x)/2,y:(ps[0].y+ps[1].y)/2}};}
-  function move(e){if(!pointers.has(e.pointerId)){const p=point(e);if(p){const uid=pick(e).uid;if((uid||null)!==hoverUid){hoverUid=uid||null;syncModels();}callbacks.hover?.(p,uid,e);if(callbacks.measuring())scheduleOverlay();}return;}
+  function move(e){if(!pointers.has(e.pointerId)){if(fp)return;const p=point(e);if(p){const uid=pick(e).uid;if((uid||null)!==hoverUid){hoverUid=uid||null;syncModels();}callbacks.hover?.(p,uid,e);if(callbacks.measuring())scheduleOverlay();}return;}
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(!drag)return;e.preventDefault();
+    if(pointers.size===2&&fp){const v=gesture();if(drag.span)zoomFp(drag.span/Math.max(5,v.span));drag={mode:'gesture',moved:true,span:v.span,mid:v.mid};return;}
     if(pointers.size===2){const v=gesture();if(drag.span)pose.distance=Math.max(8,Math.min(95,pose.distance*drag.span/Math.max(5,v.span)));if(drag.mid)pan(v.mid.x-drag.mid.x,v.mid.y-drag.mid.y);drag={mode:'gesture',moved:true,span:v.span,mid:v.mid};updateCamera();return;}
     if(drag.id!==e.pointerId)return;
     if(!drag.moved && Math.hypot(e.clientX-drag.start.x,e.clientY-drag.start.y)<4)return;drag.moved=true;
     const dx=e.clientX-drag.last.x,dy=e.clientY-drag.last.y;drag.last={x:e.clientX,y:e.clientY};
+    if(fp){const k=fp.fov*Math.PI/180/Math.max(1,canvas.clientHeight);look(dx*k,dy*k);return;} // (the scene follows the pointer)
     if(drag.mode==='rotate'){const p=point(e);if(p&&drag.p){drag.angleNow=handleRotation(ui.equipmentPreview.p,drag.p,p,drag.angle,e.shiftKey);syncPreview(drag.angleNow);}}
     else if(drag.mode==='unit'){const p=point(e),o=g.ops.find(o=>o.uid===drag.hit.uid);if(p&&o){drag.dest=p;models.get(o.uid)?.position.set(p.x-boardOf(g).w/2,BASE_H,p.y-boardOf(g).h/2);rings.clear();shadowsDirty=labelsDirty=true;ring(p.x,p.y,radius(o)+.1,deployOk(g,o,p)?'#37d995':'#ff6262');}}
     else if(drag.mode==='pan')pan(dx,dy);
@@ -349,6 +435,7 @@ function createView(T,initial) {
   function up(e,cancel=false){const d=drag;pointers.delete(e.pointerId);drag=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
     if(pointers.size){const [id,p]=[...pointers][0];drag={id,mode:'orbit',moved:true,start:p,last:p};return;}
     if(!d)return;
+    if(fp){if(!cancel&&!d.moved&&e.button===0&&d.hit?.uid)pickFp(d.hit.uid,e);return;}
     if(cancel){syncModels();syncPreview();status();return;}
     if(d.mode==='rotate'){if(d.moved&&d.angleNow!=null)callbacks.angle(d.angleNow);status();return;}
     if(d.mode==='unit'&&d.moved){if(d.dest)callbacks.deploy(d.hit.uid,d.dest);syncModels();return;}
@@ -358,12 +445,12 @@ function createView(T,initial) {
   canvas.addEventListener('pointerleave',()=>{if(!drag&&hoverUid){hoverUid=null;syncModels();}});
   canvas.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId)up(e,true);});
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
-  canvas.addEventListener('wheel',e=>{e.preventDefault();pose.distance=Math.max(8,Math.min(95,pose.distance*Math.exp(e.deltaY*.001)));updateCamera();},{passive:false});
+  canvas.addEventListener('wheel',e=>{e.preventDefault();if(fp){zoomFp(Math.exp(e.deltaY*.001));return;}pose.distance=Math.max(8,Math.min(95,pose.distance*Math.exp(e.deltaY*.001)));updateCamera();},{passive:false});
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();status(L('3D 顯示暫停，請切回 2D 繼續。','3D display paused; switch to 2D to continue.'));});
-  function frame(now){if(stopped)return;const dt=previousFrame?Math.min(.05,(now-previousFrame)/1000):0;previousFrame=now;const w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){keyboardPan(dt);const ratio=renderer.getPixelRatio();if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}updateCamera();autoFade(now);layoutLabels();if(shadowsDirty){renderer.shadowMap.needsUpdate=true;shadowsDirty=false;}renderer.render(scene,camera);}raf=requestAnimationFrame(frame);}
+  function frame(now){if(stopped)return;const dt=previousFrame?Math.min(.05,(now-previousFrame)/1000):0;previousFrame=now;const w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){keyboardPan(dt);const ratio=renderer.getPixelRatio();if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}if(fp)stepFp(dt);updateCamera();autoFade(now);layoutLabels();if(fp)layoutTags();if(shadowsDirty){renderer.shadowMap.needsUpdate=true;shadowsDirty=false;}renderer.render(scene,camera);}raf=requestAnimationFrame(frame);}
   raf=requestAnimationFrame(frame);
   return {pose,
-    attach(el,state,bui,cb){measureObserver.disconnect();root?.removeEventListener('click',toolClick);root=el;root.addEventListener('click',toolClick);g=state;ui=bui;callbacks=cb;root.querySelector('.battle3d-host').append(canvas);const measurement=root.querySelector('#measure');if(measurement)measureObserver.observe(measurement,{childList:true,subtree:true});status();syncTerrain();syncModels();syncPreview();syncTools();refreshOverlay();updateCamera();},
+    attach(el,state,bui,cb){measureObserver.disconnect();root?.removeEventListener('click',toolClick);root=el;root.addEventListener('click',toolClick);g=state;ui=bui;callbacks=cb;root.querySelector('.battle3d-host').append(canvas);const measurement=root.querySelector('#measure');if(measurement)measureObserver.observe(measurement,{childList:true,subtree:true});status();syncTerrain();syncModels();refreshFp();syncFp();syncPreview();syncTools();refreshOverlay();updateCamera();},
     control,
     stop(){stopped=true;textureSeq++;clearKeys();root?.removeEventListener('click',toolClick);for(const o of terrainLabels.children)disposeLabel(o);terrainLabels.clear();silhouettes.clear();outlineMaterial.dispose();ringGeos.forEach(x=>x.dispose());ringMats.forEach(x=>x.dispose());outlines.clear();rings.clear();sun.shadow.map?.dispose();document.removeEventListener('keydown',keyDown);document.removeEventListener('keyup',keyUp);document.removeEventListener('focusin',focusChanged);document.removeEventListener('visibilitychange',clearKeys);window.removeEventListener('blur',clearKeys);measureObserver.disconnect();clearTimeout(refreshTimer);cancelAnimationFrame(raf);for(const o of models.values())disposeLabel(o);for(const o of templates.values())disposeGeometry(o);disposeGeometry(terrain);clearDynamic(rings);clearDynamic(preview);overlay.material.map?.dispose();overlay.geometry.dispose();overlay.material.dispose();hintLayer.material.map?.dispose();hintLayer.geometry.dispose();hintLayer.material.dispose();materials.forEach(m=>m.dispose());pieceMats.forEach(m=>m.dispose());renderer.dispose();renderer.forceContextLoss();canvas.remove();},
   };
